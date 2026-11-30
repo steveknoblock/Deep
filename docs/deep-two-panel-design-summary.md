@@ -6,7 +6,7 @@ Oct 30, 2026 · updated Nov 25, 2026 · @Steve
 
 Deep's UI is one page (`ui/notebook.html`, `develop` branch). From left to right it has a narrow menu bar, a sidebar, an editor panel and a stream of posts, with draggable dividers between the panels.
 
-- **Menu bar:** a 48px vertical strip down the left edge, always visible. It holds the Quick note item (highlighted only while the quick editor is showing) and the theme toggle.
+- **Menu bar:** a 48px vertical strip down the left edge, always visible. It holds the Quick note item, the Notebook item and the theme toggle. Quick note shows the quick editor; Notebook returns to the notebook last opened (dimmed until one has been opened). Exactly one of the two is highlighted. Returning does not reload the document, so unsaved edits stay in the editor; only the stream is refreshed.
 - **Sidebar:** the notebook list. It starts open the first time, closes with the close icon in its header, and comes back with the open icon in the main header next to the title (shown only while the sidebar is closed). When closed it takes up no space. The open or closed choice is remembered across visits.
 - **Main area:** a header across the top shows the title ("Quick note" or the notebook's `#tag`), with the open icon beside it when the sidebar is closed. Below it is the quick-compose editor (home) or the notebook (document plus post stream).
 - **Layout:** a CSS grid (`240px 4px 1fr` with the sidebar open, `1fr` when closed), and `1fr 4px 1fr` inside a notebook.
