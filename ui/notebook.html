@@ -197,6 +197,7 @@
         .icon-btn[aria-pressed="true"] { color: var(--accent); background: var(--surface2); border-color: var(--border); }
         .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .icon-btn svg { display: block; }
+        .icon-btn[hidden] { display: none; }
 
         /* Theme toggle: round button pinned to the bottom of the menu bar.
            Shows a moon in light mode (click for dark) and a sun in dark mode
@@ -240,6 +241,19 @@
         .app.rail-collapsed > .divider { display: none; }
         .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
         .main > .flow-wrap { min-width: 0; }
+        .main-head {
+            display: flex; align-items: center; gap: 8px;
+            flex-shrink: 0; min-height: 44px;
+            padding: 4px 24px;
+            border-bottom: 1px solid var(--border);
+        }
+        .main-head .icon-btn { width: 32px; height: 32px; margin-left: -8px; }
+        .main-title {
+            margin: 0; min-width: 0;
+            font-family: var(--mono); font-size: 14px; font-weight: 500;
+            color: var(--accent);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
         .home-editor {
             display: none; flex: 1; min-height: 0; flex-direction: column;
             padding: 20px 24px;
@@ -404,12 +418,6 @@
      view (document on the left, post stream on the right). -->
 <div class="shell" id="shell">
 <nav class="menubar" aria-label="Main menu">
-    <!-- Notebooks icon: Lucide "library" (https://lucide.dev, ISC license). -->
-    <button class="icon-btn" id="menu-notebooks" onclick="toggleRail()"
-            aria-controls="home-tags-panel" aria-pressed="false"
-            title="Notebooks" aria-label="Notebooks">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
-    </button>
     <button class="icon-btn" id="menu-quick-note" onclick="showHome()"
             aria-pressed="false" title="Quick note" aria-label="Quick note">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
@@ -436,6 +444,17 @@
     <div class="divider" id="rail-divider"></div>
 
     <div class="main">
+        <!-- Header across the editor and stream panels: the title says where you
+             are, and the open icon beside it brings the notebook list back
+             when its sidebar is closed. Lucide "library" icon (ISC license). -->
+        <div class="main-head">
+            <button class="icon-btn" id="open-rail-btn" onclick="setRailCollapsed(false)"
+                    aria-controls="home-tags-panel" aria-expanded="true"
+                    title="Show notebooks" aria-label="Show notebook list" hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+            </button>
+            <h2 class="main-title" id="main-title">Quick note</h2>
+        </div>
         <section class="home-editor active" id="home-view">
             <textarea class="doc-textarea" id="quick-editor" placeholder="Just start typing… use #hashtags to tag it. Untagged notes go to #uncategorized."></textarea>
             <div class="doc-footer">
@@ -446,7 +465,6 @@
 
         <section class="flow-wrap" id="notebook-view">
             <section class="flow-sticky" id="flow-left">
-                <span class="flow-tag" id="doc-tag-label"></span>
                 <textarea class="doc-textarea" id="doc-textarea" placeholder="Notebook document — Markdown source."></textarea>
                 <div class="doc-footer">
                     <span class="doc-status" id="doc-status"></span>
@@ -605,8 +623,9 @@ async function loadKnownTags() {
 }
 
 // ── Sidebar (notebook list): open / close ──
-// The sidebar starts closed; the menu bar icon opens it and its close icon
-// closes it. The choice is remembered across visits. Storage can be
+// The sidebar starts open the first time; its close icon closes it and the
+// open icon in the header (next to the title) brings it back. The choice is
+// remembered across visits. Storage can be
 // unavailable (private windows, blocked site data), so every access is guarded.
 const SIDEBAR_KEY = 'deep_sidebar_open';
 
@@ -630,17 +649,16 @@ updateThemeToggle();
 
 function setRailCollapsed(collapsed) {
     document.getElementById('app').classList.toggle('rail-collapsed', collapsed);
-    document.getElementById('menu-notebooks').setAttribute('aria-pressed', String(!collapsed));
+    var openBtn = document.getElementById('open-rail-btn');
+    openBtn.hidden = !collapsed;
+    openBtn.setAttribute('aria-expanded', String(!collapsed));
     try { localStorage.setItem(SIDEBAR_KEY, collapsed ? '0' : '1'); } catch (e) {}
 }
 
-function toggleRail() {
-    setRailCollapsed(!document.getElementById('app').classList.contains('rail-collapsed'));
-}
-
 function restoreRailState() {
-    let open = false;
-    try { open = localStorage.getItem(SIDEBAR_KEY) === '1'; } catch (e) {}
+    // Open unless the user has closed it before (nothing stored = first visit).
+    let open = true;
+    try { open = localStorage.getItem(SIDEBAR_KEY) !== '0'; } catch (e) {}
     setRailCollapsed(!open);
 }
 
@@ -659,6 +677,7 @@ function showHome() {
     document.getElementById('notebook-view').classList.remove('active');
     document.getElementById('home-view').classList.add('active');
     document.getElementById('menu-quick-note').setAttribute('aria-pressed', 'true');
+    document.getElementById('main-title').textContent = 'Quick note';
     markActiveTag();
     loadKnownTags();
 }
@@ -698,7 +717,7 @@ async function openTag(tag) {
     const myGeneration = ++loadGeneration;
     currentTag = tag;
     mergedThisSession = new Set();
-    document.getElementById('doc-tag-label').textContent = '#' + tag;
+    document.getElementById('main-title').textContent = '#' + tag;
     document.getElementById('home-view').classList.remove('active');
     document.getElementById('notebook-view').classList.add('active');
     document.getElementById('menu-quick-note').setAttribute('aria-pressed', 'false');
