@@ -248,6 +248,10 @@
             border-bottom: 1px solid var(--border);
         }
         .main-head .icon-btn { width: 32px; height: 32px; margin-left: -8px; }
+        .main-count {
+            flex-shrink: 0; white-space: nowrap;
+            font-size: 12px; color: var(--text-muted);
+        }
         .main-title {
             margin: 0; min-width: 0;
             font-family: var(--mono); font-size: 14px; font-weight: 500;
@@ -454,6 +458,7 @@
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
             </button>
             <h2 class="main-title" id="main-title">Quick note</h2>
+            <span class="main-count" id="main-count" aria-live="polite"></span>
         </div>
         <section class="home-editor active" id="home-view">
             <textarea class="doc-textarea" id="quick-editor" placeholder="Just start typing… use #hashtags to tag it. Untagged notes go to #uncategorized."></textarea>
@@ -678,6 +683,7 @@ function showHome() {
     document.getElementById('home-view').classList.add('active');
     document.getElementById('menu-quick-note').setAttribute('aria-pressed', 'true');
     document.getElementById('main-title').textContent = 'Quick note';
+    document.getElementById('main-count').textContent = '';
     markActiveTag();
     loadKnownTags();
 }
@@ -718,6 +724,7 @@ async function openTag(tag) {
     currentTag = tag;
     mergedThisSession = new Set();
     document.getElementById('main-title').textContent = '#' + tag;
+    document.getElementById('main-count').textContent = ''; // until this notebook's page arrives
     document.getElementById('home-view').classList.remove('active');
     document.getElementById('notebook-view').classList.add('active');
     document.getElementById('menu-quick-note').setAttribute('aria-pressed', 'false');
@@ -845,17 +852,28 @@ async function toggleArchived() {
     }
 }
 
-// Shows how many posts are loaded and, when older ones remain, the button
-// that fetches the next page.
+// Shows the number of posts in the header, next to the notebook title. Archived
+// posts are counted only while they are shown; otherwise the number of hidden
+// ones is added so the total is not a surprise.
+function updateHeaderCount() {
+    const el = document.getElementById('main-count');
+    if (!currentTag) { el.textContent = ''; return; }
+    let text = `${streamTotal.toLocaleString()} ${streamTotal === 1 ? 'post' : 'posts'}`;
+    if (streamArchived > 0 && !showArchived) text += ` · ${streamArchived.toLocaleString()} archived`;
+    el.textContent = text;
+}
+
+// Shows the "Show N archived" toggle and, when older posts remain, the button
+// that fetches the next page. The post count itself is in the header.
 function updateStreamFooter() {
+    updateHeaderCount();
     const el = document.getElementById('stream-more');
-    if (streamTotal === 0 && streamArchived === 0) { el.style.display = 'none'; el.innerHTML = ''; return; }
+    if (streamArchived === 0 && !streamNext) { el.style.display = 'none'; el.innerHTML = ''; return; }
     el.style.display = 'flex';
-    const counts = `<span>Showing ${streamLoaded.toLocaleString()} of ${streamTotal.toLocaleString()} posts</span>`;
     const toggle = streamArchived > 0
         ? `<button class="stream-toggle-btn" onclick="toggleArchived()">${showArchived ? 'Hide archived' : `Show ${streamArchived.toLocaleString()} archived`}</button>`
         : '';
-    el.innerHTML = counts + toggle + (streamNext
+    el.innerHTML = toggle + (streamNext
         ? `<button class="stream-more-btn" id="stream-more-btn" onclick="loadMorePosts()">Load older posts</button>`
         : '');
 }
