@@ -15,15 +15,27 @@ Open design changes for the Deep UI (`ui/notebook.html`, `ui/toast.css`).
   - No server change should be needed. `GET /notebook/{tag}` already pages with `limit` and the `before` cursor (`next_before` from the previous page). See the paging item under Done.
   - To decide: whether to keep a visible end-of-stream line or a fallback button; a loading indicator while a page is in flight; making sure one page is never requested twice at once; and making sure a late page cannot land in a different notebook if the user switches tags (`openTag()` already has a generation guard for the first page).
 
-- [ ] **Show the number of posts above the list of posts.** (added 2026-11-25)
-  - Today the count ("Showing X of Y posts") is in the footer under the stream (`#stream-more`, drawn by `updateStreamFooter()` in `ui/notebook.html`), so it is only visible after scrolling to the bottom. Steve wants the number at the top of the stream panel, above the first post.
-  - The data is already there: `total` (posts in this view) and `archived_count` come back from `GET /notebook/{tag}`, and the UI keeps them in `streamTotal` and `streamArchived`. No server change should be needed.
-  - To decide: whether it replaces the footer count or the footer keeps the "Load older posts" button and "Show N archived" toggle; whether it says "N posts" or keeps "Showing X of Y"; whether the "Show N archived" toggle moves up with it; and what it says when the stream is empty or every post is archived. It should stay in view or at least update when a post is archived or the archived toggle changes (`archivePost()` and `toggleArchived()` already call `updateStreamFooter()`).
+- [ ] **Define what the Merged flag means, show unsaved merges, and allow unmerge.** (added 2026-12-01)
+  - Decided: the flag is a reminder that a post's text was (possibly) moved into the document. It is not a claim about what the document contains. The editor stays free text and nothing reads or checks it, so deleting or rewriting merged text, before or after a save, does not change the flag. This matches STR-12 and MRG-7/MRG-8 in the project doc `claude/deep-business-rules.md`.
+  - Gaps found while merging imported notes:
+    - Between clicking Merge and saving, the post card shows nothing. The hash is already in `mergedThisSession`, and only the editor status says "Merged — not yet saved."
+    - There is no undo. Before saving, the set has no remove operation. After saving, the `deep:merged-from` relation is permanent, so the badge cannot be cleared.
+  - Proposed, UI only: show an unsaved mark on the card (for example "Merged (unsaved)", worded to match the final label) as soon as Merge is clicked. Add an Unmerge action on the card that drops the hash from the pending set. It touches only the set, never the editor text.
+  - Proposed, stored data (can wait until wanted): after a save, unmerge is a later relation where the latest entry wins, as archive does. This means redefining the badge from "any version in the chain merged it" to "latest entry for this post". Browser undo (Ctrl/Cmd+Z) on the inserted text depends on how Merge inserts it, which has not been checked.
+  - Label: the term "Merged" reads as a provenance claim. Alternatives Steve listed (2026-12-01): melded, mixed (mixt), blended, shared, combined, materialized, moved, inserted, placed. Still to choose. Consider whether the button and the badge use the same word, and that the badge records an action, not the current state of the text. Whatever is chosen would also rename the unsaved mark, the Unmerge action, the `X-Merged-Posts` header and the `deep:merged-from` predicate only if the stored name is worth changing (probably not; it can stay as an internal name).
+  - Scope: the mark is per notebook today (it comes from this notebook's document chain). Since archive became per notebook (2026-12-03), keeping Merged per notebook is the consistent choice.
+  - To decide: the label (above); whether Unmerge after a save is wanted at all.
+  - Set aside: checking at save time that the post text is still in the editor, and deriving the badge from the document text. Both make the editor's contents decide the record, which limits what can be done to the text.
+  - Related: front matter and multiple `---` blocks in merged text (see the YAML metadata item).
 
-- [ ] **Add a button to switch between light and dark modes.** (added 2026-11-26)
-  - A round button that toggles the theme. Its icon shows the mode: a night icon (moon) and a day icon (sun).
-  - To decide: where it lives (menu bar, header, or both); whether the icon shows the current mode or the mode you would switch to; whether the choice is remembered (e.g. in localStorage, like `deep_sidebar_open`) and whether it follows the system setting until the user picks one; and the pressed/focus states and accessible label (`aria-label`, `aria-pressed`).
-  - Colors for the dark theme are covered in `deep-color-themes.md` and `deep-css-colors.xlsx`.
+- [ ] **Decide what happens to tags carried into a document by Merge.** (added 2026-12-03)
+  - Merge inserts a post's full text, `#tags` included, so after a save a `#cooking` document that took in a `#cooking #apple-notes` post contains `#apple-notes` and may appear as a post in that stream (STR-4, inferred; only a notebook's own document chain is excluded).
+  - Options: strip tags on merge; strip them only from the inserted copy's tag line; exclude every Deep document from every stream; or accept it. Overlaps with what Merge does with front matter (YAML metadata item). Details in the project doc `claude/multi-tag-notes.md`.
+
+- [ ] **Make tags that have posts but no document reachable.** (added 2026-12-03)
+  - The sidebar lists only tags with a saved document, plus `#uncategorized` (NB-2), and there is no tag input, so such a tag cannot be opened (NB-4). Real case: every imported Apple Notes post has `#notes` and `#apple-notes`; `#notes` has a document and is listed, `#apple-notes` (~38,400 posts) has none.
+  - Options: list every tag from Hatcheck's tag index (perhaps in a separate group); add a way to open any tag (input, search, or a URL); or have the importer create documents for the tags it adds. Workaround today: save a document for the tag directly with `POST /notebook/{tag}/document`.
+  - To decide first: whether `#apple-notes` should be a notebook at all or only a provenance marker.
 
 - [ ] **Insert YAML metadata into the editor document automatically, at least once per save.** (added 2026-11-27)
   - Idea from Steve, still being thought over. When a notebook document is saved, make sure it carries a YAML front matter block (like the imported Apple Notes posts), with fields such as `created`, `modified`, the notebook tag and perhaps a version count.
@@ -40,7 +52,29 @@ Open design changes for the Deep UI (`ui/notebook.html`, `ui/toast.css`).
   - Not urgent. Only needed once exporting, publishing or sharing the whole of Deep is on the table.
   - Depends on the `deep/notebook` namespace and `deep:` predicate changes (both merged to `develop` on 2026-11-26).
 
+## Considered and set aside
+
+- [-] **Recent notes list in the Quick note view.** (considered 2026-12-01, set aside the same day)
+  - The idea: a short "recently written" list in the Quick note view's right pane, so that after saving you can see the note landed without leaving the view. Framed as an affordance (like the panel divider handle), not a feature.
+  - Design that was worked out: a browser-only list in localStorage of `{hash, preview, ts}`, capped at 10 or 20. The preview is the first ~100 characters of the body after `splitFrontMatter()`, whitespace flattened, shown on one line with CSS ellipsis so it follows the pane width. Time cue as minutes, then hours, then "yesterday". No tag chips. Archived notes dropped from the list. Posts are content-addressed, so a stored preview never goes stale; only archived state can change.
+  - Clicking an entry: expand in place, read-only, would come first. "Edit as new" would come later. It is the costly part: a post cannot be edited, so it saves as a new post with a new hash, leaves the original in its streams, has no `deep:merged-from` link to the original, needs a full-text fetch by hash, and needs a one-slot draft stash (for example `deep_quick_draft`) so loading a note does not wipe the current draft.
+  - Why set aside: a tagged quick note already appears at the top of its notebook's stream (newest first), and untagged quick notes get `#uncategorized`, so every note lands in some stream. The Notebook menu icon returns to the last notebook and refreshes its stream. The list would add stored state, preview rules, archived handling and expand/edit gestures for a small gain, and it showed the signs of an affordance turning into a feature.
+  - Revisit if: you find yourself opening a notebook just to confirm a save. Cheaper first step in that case: after saving, a toast that names the notebook(s) the note went to, with the tag as a link.
+
 ## Done
+
+- [x] **Make archiving per notebook.** (2026-12-03, commit `a3037a7` on branch `feature/per-notebook-archive`, merged to `develop` the same day, confirmed on live data by Steve)
+  - Archiving a post hides it only in the notebook it was archived in; a post with other tags stays visible in their notebooks. Stored as `deep:archived-in` with `to` = `<tag>:true` / `<tag>:false`; latest entry per post and tag wins.
+  - Posts archived while archiving was global (`deep:archived`, legacy `archived`) stay hidden everywhere until unarchived in a notebook, which brings them back there only.
+  - Routes moved to `POST /notebook/{tag}/posts/{hash}/archive` and `/unarchive`; the global `/posts/{hash}/archive` routes were removed. Design notes in the project doc `claude/multi-tag-notes.md`.
+
+- [x] **Show the number of posts above the list of posts.** (added 2026-11-25, done with `feature/notebook-header`, merged to `develop` 2026-12-03)
+  - The count is in the main header beside the notebook's `#tag`: "1,240 posts", plus " · N archived" while archived posts are hidden (`updateHeaderCount()`). The footer keeps only the archived toggle and the Load older posts button.
+
+- [x] **Add a button to switch between light and dark modes.** (added 2026-11-26, built 2026-11-27, commit `3ed0ad8` on branch `feature/theme-toggle`, merged via `feature/dark-mode` into `develop` on 2026-11-28)
+  - A round icon button at the bottom of the menu bar (right end of the strip below 750px), built on `.icon-btn` with `.theme-toggle` (`ui/notebook.html`). It shows a moon in light mode and a sun in dark mode, so the icon is the mode you would switch to.
+  - `toggleTheme()` flips `data-theme` on `<html>` between `light` and `dark` and saves it to `deep_theme` in localStorage. `updateThemeToggle()` keeps the tooltip and `aria-label` in step. The head script still picks the first theme from `deep_theme` or the OS setting.
+  - `rpc-dark` counts as dark: clicking the toggle from it goes to `light`. It is still reached through localStorage; offering it from the toggle is an open item in `deep-color-themes.md`.
 
 - [x] **Collapse YAML front matter in stream posts behind an arrow.** (2026-11-26, branch `feature/collapsible-front-matter`, confirmed working by Steve)
   - Posts that begin with a closed `---` … `---` block (such as the imported Apple Notes metadata) show a collapsed "Front matter" arrow in the stream; clicking it expands the metadata in a monospaced box. The rest of the post renders as before.
