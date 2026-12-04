@@ -734,7 +734,7 @@ function postHtml(p) {
         <div class="post${p.archived ? ' post-archived' : ''}" data-hash="${escAttr(p.hash)}">
             <div class="post-meta">
                 <span class="post-date">${p.created ? escHtml(new Date(p.created).toLocaleString()) : 'unknown date'}</span>
-                ${p.archived ? '<span class="post-archived-badge" title="Archived — hidden from the stream unless archived posts are shown. The post itself is unchanged.">Archived</span>' : ''}
+                ${p.archived ? '<span class="post-archived-badge" title="Archived in this notebook — hidden from this stream unless archived posts are shown. The post itself is unchanged, and other notebooks it is tagged for still show it.">Archived</span>' : ''}
                 ${p.merged ? '<span class="post-merged-badge" title="Merged into a saved version of this document at some point — later edits may have changed or removed that text since.">&check; Merged</span>' : ''}
                 <button class="post-archive" onclick="archivePost('${escAttr(p.hash)}', ${p.archived ? 'false' : 'true'}, this)">${p.archived ? 'Unarchive' : 'Archive'}</button>
                 <button class="post-merge" onclick="mergePost('${escAttr(p.hash)}')">Merge &rarr;</button>
@@ -762,21 +762,27 @@ function postContentHtml(content) {
         + (body ? `<div class="post-body">${escHtml(body)}</div>` : '');
 }
 
-// Archives or unarchives one post. Archiving is global — the post is hidden in
-// every notebook it appears in — and reversible; the post itself never changes.
-// The stream is updated in place rather than reloaded, so the document
-// textarea (and any unsaved merges), the scroll position, and the pages
-// already loaded are all left alone.
+// Archives or unarchives one post in the open notebook. Archiving is per
+// notebook — a post with other tags stays visible in their notebooks — and
+// reversible; the post itself never changes. The stream is updated in place
+// rather than reloaded, so the document textarea (and any unsaved merges),
+// the scroll position, and the pages already loaded are all left alone.
 async function archivePost(hash, archive, btn) {
+    const tag = currentTag;
+    if (!tag) return;
     if (btn) btn.disabled = true;
     try {
-        const res = await apiFetch(`${API}/posts/${encodeURIComponent(hash)}/${archive ? 'archive' : 'unarchive'}`, { method: 'POST' });
+        const res = await apiFetch(`${API}/notebook/${encodeURIComponent(tag)}/posts/${encodeURIComponent(hash)}/${archive ? 'archive' : 'unarchive'}`, { method: 'POST' });
         if (!res.ok) throw new Error((await res.text()).trim() || 'request failed');
     } catch (err) {
         if (btn) btn.disabled = false;
         showToast(archive ? 'Archive failed' : 'Unarchive failed', err.message, true);
         return;
     }
+    // The user switched notebooks while the request was in flight: the
+    // archive was recorded for the old notebook, and this stream is a
+    // different one, so there is nothing here to update.
+    if (currentTag !== tag) return;
 
     const post = streamPosts[hash];
     const el = document.querySelector(`#stream-list [data-hash="${CSS.escape(hash)}"]`);

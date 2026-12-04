@@ -73,6 +73,8 @@ Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capabil
 | `POST /notebook/{tag}/document` | Save a new version of the document. The body is the Markdown. An optional `X-Merged-Posts` header lists, comma separated, the post hashes merged in. |
 | `POST /notebook/{tag}/posts` | Create a post in the notebook. The `#tag` is added if the text lacks it. |
 | `POST /posts` | Create a quick note. Text that mentions a `#tag` is stored as written; text with no tag gets `#uncategorized` appended. |
+| `POST /notebook/{tag}/posts/{hash}/archive` | Archive a post in this notebook only. It stays visible in other notebooks it is tagged for. Recorded as a `deep:archived-in` relation (`to` = `<tag>:true`); the post itself never changes. |
+| `POST /notebook/{tag}/posts/{hash}/unarchive` | Unarchive a post in this notebook (`<tag>:false`). |
 | `/ui/` | The web UI. |
 
 ## Layout

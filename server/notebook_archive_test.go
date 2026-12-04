@@ -12,13 +12,22 @@ import (
 	"github.com/steveknoblock/Deep/internal/notebook"
 )
 
-// archive records an "archived" entry for each hash, as Deep would have
-// written it, in the order given.
+// archive records a global "deep:archived" entry for each hash, as Deep
+// wrote them while archiving was global, in the order given.
 func (f *fakeHatcheck) archive(state string, hashes ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, h := range hashes {
 		f.archiveLog = append(f.archiveLog, hatcheckclient.Relation{From: h, Rel: notebook.RelArchived, To: state})
+	}
+}
+
+// archiveIn records a per-notebook "deep:archived-in" entry for each hash.
+func (f *fakeHatcheck) archiveIn(tag string, archived bool, hashes ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, h := range hashes {
+		f.archivedInLog = append(f.archivedInLog, hatcheckclient.Relation{From: h, Rel: notebook.RelArchivedIn, To: notebook.ArchivedInValue(tag, archived)})
 	}
 }
 
@@ -188,11 +197,17 @@ func TestBadArchivedParameterIs400(t *testing.T) {
 
 func postArchive(t *testing.T, f *fakeHatcheck, action, hash string) *httptest.ResponseRecorder {
 	t.Helper()
+	return postArchiveIn(t, f, "t", action, hash)
+}
+
+func postArchiveIn(t *testing.T, f *fakeHatcheck, tag, action, hash string) *httptest.ResponseRecorder {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(f.handler))
 	t.Cleanup(srv.Close)
 	svc := notebook.NewService(hatcheckclient.New(srv.URL))
 
-	req := httptest.NewRequest(http.MethodPost, "/posts/"+hash+"/"+action, nil)
+	req := httptest.NewRequest(http.MethodPost, "/notebook/"+url.PathEscape(tag)+"/posts/"+hash+"/"+action, nil)
+	req.SetPathValue("tag", tag)
 	req.SetPathValue("hash", hash)
 	req.Header.Set("Authorization", "Bearer test-jwt")
 	rec := httptest.NewRecorder()
@@ -225,8 +240,8 @@ func TestArchiveAndUnarchiveRecordARelation(t *testing.T) {
 		t.Fatalf("posted %d relations, want 2: %+v", len(f.posted), f.posted)
 	}
 	want := []hatcheckclient.Relation{
-		{From: "p002", Rel: "deep:archived", To: "true"},
-		{From: "p002", Rel: "deep:archived", To: "false"},
+		{From: "p002", Rel: "deep:archived-in", To: "t:true"},
+		{From: "p002", Rel: "deep:archived-in", To: "t:false"},
 	}
 	for i, w := range want {
 		if f.posted[i].From != w.From || f.posted[i].Rel != w.Rel || f.posted[i].To != w.To {
@@ -237,7 +252,8 @@ func TestArchiveAndUnarchiveRecordARelation(t *testing.T) {
 
 func TestArchiveRequiresAuth(t *testing.T) {
 	svc := notebook.NewService(hatcheckclient.New("http://unused.invalid"))
-	req := httptest.NewRequest(http.MethodPost, "/posts/p001/archive", nil)
+	req := httptest.NewRequest(http.MethodPost, "/notebook/t/posts/p001/archive", nil)
+	req.SetPathValue("tag", "t")
 	req.SetPathValue("hash", "p001")
 	rec := httptest.NewRecorder()
 	setArchivedHandler(svc, true).ServeHTTP(rec, req)
@@ -269,5 +285,115 @@ func TestPrefixedArchivedEntryOverridesLegacy(t *testing.T) {
 	_, p := getPage(t, f, "")
 	if !strings.Contains(strings.Join(streamHashes(p), ","), "p003") {
 		t.Error("p003 was unarchived under deep:archived after a legacy archive, so it should be shown")
+	}
+}
+
+// The point of per-notebook archive: a post tagged for two notebooks,
+// archived in one, is still shown in the other.
+func TestArchiveHidesPostOnlyInItsNotebook(t *testing.T) {
+	f := &fakeHatcheck{n: 5}
+	if rec := postArchiveIn(t, f, "cooking", "archive", "p002"); rec.Code != http.StatusOK {
+		t.Fatalf("archive: status %d: %s", rec.Code, rec.Body.String())
+	}
+
+	_, cooking := getPageFor(t, f, "cooking", "")
+	if strings.Contains(strings.Join(streamHashes(cooking), ","), "p002") {
+		t.Error("p002 was archived in #cooking but still shows there")
+	}
+	if cooking.ArchivedCount != 1 {
+		t.Errorf("#cooking archived_count = %d, want 1", cooking.ArchivedCount)
+	}
+
+	_, other := getPageFor(t, f, "apple-notes", "")
+	if !strings.Contains(strings.Join(streamHashes(other), ","), "p002") {
+		t.Error("p002 was archived only in #cooking but is hidden in #apple-notes")
+	}
+	if other.ArchivedCount != 0 || other.Total != 5 {
+		t.Errorf("#apple-notes archived_count %d, total %d; want 0, 5", other.ArchivedCount, other.Total)
+	}
+}
+
+func TestLatestPerNotebookEntryWins(t *testing.T) {
+	f := &fakeHatcheck{n: 5}
+	f.archiveIn("t", true, "p001", "p002")
+	f.archiveIn("other", false, "p001") // another notebook's entry doesn't count here
+	f.archiveIn("t", false, "p002")     // unarchived in t
+
+	_, p := getPage(t, f, "")
+	if got := strings.Join(streamHashes(p), ","); got != "p005,p004,p003,p002" {
+		t.Errorf("stream = %s, want p005,p004,p003,p002", got)
+	}
+}
+
+// Posts archived while archiving was global stay archived in every notebook
+// until they are unarchived in one, which brings them back there only.
+func TestGlobalArchiveStillAppliesUntilOverriddenPerNotebook(t *testing.T) {
+	f := &fakeHatcheck{n: 5}
+	f.archive(notebook.ArchivedTrue, "p003")
+	f.legacyArchive(notebook.ArchivedTrue, "p004")
+
+	for _, tag := range []string{"t", "other"} {
+		_, p := getPageFor(t, f, tag, "")
+		got := strings.Join(streamHashes(p), ",")
+		if strings.Contains(got, "p003") || strings.Contains(got, "p004") {
+			t.Errorf("#%s: globally archived posts shown: %s", tag, got)
+		}
+	}
+
+	f.archiveIn("t", false, "p003")
+	_, p := getPageFor(t, f, "t", "")
+	if !strings.Contains(strings.Join(streamHashes(p), ","), "p003") {
+		t.Error("p003 was unarchived in #t, so it should show there despite the global entry")
+	}
+	_, p = getPageFor(t, f, "other", "")
+	if strings.Contains(strings.Join(streamHashes(p), ","), "p003") {
+		t.Error("p003 was unarchived only in #t; the global entry should still hide it in #other")
+	}
+}
+
+// A per-notebook archive also wins over a global unarchive.
+func TestPerNotebookArchiveOverridesGlobalUnarchive(t *testing.T) {
+	f := &fakeHatcheck{n: 5}
+	f.archiveIn("t", true, "p002")
+	f.archive(notebook.ArchivedFalse, "p002")
+
+	_, p := getPage(t, f, "")
+	if strings.Contains(strings.Join(streamHashes(p), ","), "p002") {
+		t.Error("p002 is archived in #t; a global unarchive entry should not bring it back")
+	}
+}
+
+// Tags are split from the state on the last colon, and malformed values
+// are ignored rather than misread.
+func TestArchivedInValueParsing(t *testing.T) {
+	f := &fakeHatcheck{n: 5}
+	f.archiveIn("a:b", true, "p001")
+	f.mu.Lock()
+	f.archivedInLog = append(f.archivedInLog,
+		hatcheckclient.Relation{From: "p002", Rel: notebook.RelArchivedIn, To: "t"},       // no state
+		hatcheckclient.Relation{From: "p003", Rel: notebook.RelArchivedIn, To: "t:maybe"}, // bad state
+		hatcheckclient.Relation{From: "p004", Rel: notebook.RelArchivedIn, To: ":true"},   // no tag
+	)
+	f.mu.Unlock()
+
+	_, p := getPageFor(t, f, "a:b", "")
+	if got := strings.Join(streamHashes(p), ","); got != "p005,p004,p003,p002" {
+		t.Errorf("#a:b stream = %s, want p005,p004,p003,p002", got)
+	}
+	_, p = getPage(t, f, "")
+	if p.Total != 5 || p.ArchivedCount != 0 {
+		t.Errorf("#t total %d, archived_count %d; want 5, 0 (malformed entries ignored)", p.Total, p.ArchivedCount)
+	}
+}
+
+func TestArchiveRequiresTag(t *testing.T) {
+	svc := notebook.NewService(hatcheckclient.New("http://unused.invalid"))
+	req := httptest.NewRequest(http.MethodPost, "/notebook//posts/p001/archive", nil)
+	req.SetPathValue("hash", "p001")
+	req.Header.Set("Authorization", "Bearer test-jwt")
+	rec := httptest.NewRecorder()
+	setArchivedHandler(svc, true).ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status %d, want 400", rec.Code)
 	}
 }

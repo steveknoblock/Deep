@@ -33,6 +33,10 @@ type fakeHatcheck struct {
 	// Deep adopted the "deep:" prefix; legacyPredicates makes the version
 	// relations come back under their old unprefixed names too.
 	legacyArchiveLog []hatcheckclient.Relation
+	// archivedInLog is the per-notebook "deep:archived-in" relations in log
+	// order; archiveLog above now holds only global entries from before
+	// archiving became per notebook.
+	archivedInLog    []hatcheckclient.Relation
 	legacyPredicates bool
 	posted           []hatcheckclient.Relation // every relation posted, any predicate
 }
@@ -67,8 +71,11 @@ func (f *fakeHatcheck) handler(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Lock()
 		f.posted = append(f.posted, rel)
-		if rel.Rel == notebook.RelArchived {
+		switch rel.Rel {
+		case notebook.RelArchived:
 			f.archiveLog = append(f.archiveLog, rel)
+		case notebook.RelArchivedIn:
+			f.archivedInLog = append(f.archivedInLog, rel)
 		}
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
@@ -82,6 +89,8 @@ func (f *fakeHatcheck) handler(w http.ResponseWriter, r *http.Request) {
 				out = append(out, f.archiveLog...)
 			case "archived":
 				out = append(out, f.legacyArchiveLog...)
+			case notebook.RelArchivedIn:
+				out = append(out, f.archivedInLog...)
 			}
 			f.mu.Unlock()
 			json.NewEncoder(w).Encode(map[string]any{"relations": out})
@@ -133,16 +142,23 @@ type pageResult struct {
 
 func getPage(t *testing.T, f *fakeHatcheck, query string) (*httptest.ResponseRecorder, pageResult) {
 	t.Helper()
+	return getPageFor(t, f, "t", query)
+}
+
+// getPageFor is getPage for any tag. The fake returns the same posts for
+// every tag, which is what a post carrying several tags looks like.
+func getPageFor(t *testing.T, f *fakeHatcheck, tag, query string) (*httptest.ResponseRecorder, pageResult) {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(f.handler))
 	t.Cleanup(srv.Close)
 	svc := notebook.NewService(hatcheckclient.New(srv.URL))
 
-	target := "/notebook/t"
+	target := "/notebook/" + url.PathEscape(tag)
 	if query != "" {
 		target += "?" + query
 	}
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	req.SetPathValue("tag", "t")
+	req.SetPathValue("tag", tag)
 	req.Header.Set("Authorization", "Bearer test-jwt")
 	rec := httptest.NewRecorder()
 	getNotebookHandler(svc).ServeHTTP(rec, req)

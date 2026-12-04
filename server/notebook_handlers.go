@@ -190,8 +190,9 @@ func createPlainPostHandler(svc *notebook.Service) http.HandlerFunc {
 	}
 }
 
-// setArchivedHandler handles POST /posts/{hash}/archive and
-// POST /posts/{hash}/unarchive. Archiving only records a relation on the
+// setArchivedHandler handles POST /notebook/{tag}/posts/{hash}/archive and
+// POST /notebook/{tag}/posts/{hash}/unarchive. Archiving is per notebook: it
+// hides the post in this tag's stream only. It records a relation on the
 // post, so it is reversible and the post itself never changes.
 func setArchivedHandler(svc *notebook.Service, archived bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
@@ -201,17 +202,22 @@ func setArchivedHandler(svc *notebook.Service, archived bool) http.HandlerFunc {
 			return
 		}
 
+		tag := req.PathValue("tag")
+		if tag == "" {
+			writeError(w, http.StatusBadRequest, "tag is required")
+			return
+		}
 		hash := req.PathValue("hash")
 		if hash == "" {
 			writeError(w, http.StatusBadRequest, "post hash is required")
 			return
 		}
 
-		if err := svc.SetArchived(req.Context(), auth, hash, archived); err != nil {
+		if err := svc.SetArchived(req.Context(), auth, tag, hash, archived); err != nil {
 			writeUpstreamError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"hash": hash, "archived": archived})
+		writeJSON(w, http.StatusOK, map[string]any{"tag": tag, "hash": hash, "archived": archived})
 	}
 }
 

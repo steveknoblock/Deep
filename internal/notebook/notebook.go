@@ -55,20 +55,54 @@ type Post struct {
 	Archived bool `json:"archived,omitempty"`
 }
 
-// RelArchived is the relation predicate that records a post's archived
-// state. It is a single predicate, with the state in the relation's "to"
-// field (ArchivedTrue / ArchivedFalse), rather than separate "archived" and
-// "unarchived" predicates: relations carry no timestamp, so entries under two
-// different predicates can't be ordered against each other, whereas entries
-// under one predicate keep their log order — and for a given post the last
-// one wins. Archiving never changes the post itself (its hash and text stay
-// as they were), so it is reversible and applies to the post in every
-// notebook it appears in.
+// RelArchivedIn is the relation predicate that records a post's archived
+// state in one notebook. Archiving is per notebook: a post tagged
+// #cooking #apple-notes can be archived in #cooking and still show in
+// #apple-notes. The relation's "to" field holds the notebook's tag and the
+// state, joined by a colon ("cooking:true", "cooking:false"; see
+// ArchivedInValue). It is one predicate for every notebook, rather than one
+// per tag, because relations carry no timestamp: entries under different
+// predicates can't be ordered against each other, whereas entries under one
+// predicate keep their log order — and for a given post and tag the last one
+// wins. Archiving never changes the post itself (its hash and text stay as
+// they were), so it is reversible.
+const RelArchivedIn = "deep:archived-in"
+
+// RelArchived is the predicate Deep used while archiving was global: one
+// entry hid the post in every notebook. It is still read so posts archived
+// that way stay archived, but no longer written. A deep:archived-in entry
+// for a notebook takes precedence over it in that notebook (see
+// archivedPosts).
 const (
 	RelArchived   = "deep:archived"
 	ArchivedTrue  = "true"
 	ArchivedFalse = "false"
 )
+
+// ArchivedInValue builds the "to" field of a RelArchivedIn relation.
+func ArchivedInValue(tag string, archived bool) string {
+	if archived {
+		return tag + ":" + ArchivedTrue
+	}
+	return tag + ":" + ArchivedFalse
+}
+
+// parseArchivedIn splits a RelArchivedIn "to" field into its tag and state.
+// It splits on the last colon, so a tag that itself contains a colon still
+// parses. ok is false for a value that isn't "<tag>:true" or "<tag>:false".
+func parseArchivedIn(value string) (tag string, archived bool, ok bool) {
+	i := strings.LastIndex(value, ":")
+	if i <= 0 {
+		return "", false, false
+	}
+	switch value[i+1:] {
+	case ArchivedTrue:
+		return value[:i], true, true
+	case ArchivedFalse:
+		return value[:i], false, true
+	}
+	return "", false, false
+}
 
 // Deep's other relation predicates. Hatcheck's relation index is one global
 // keyspace shared by every client of the store, so Deep's vocabulary carries
@@ -330,7 +364,7 @@ func (s *Service) GetNotebook(ctx context.Context, auth hatcheckclient.AuthConte
 		}
 	}
 
-	archived, err := s.archivedPosts(ctx, auth)
+	archived, err := s.archivedPosts(ctx, auth, tag)
 	if err != nil {
 		return nil, fmt.Errorf("reading archived posts: %w", err)
 	}
@@ -404,44 +438,62 @@ func (s *Service) GetNotebook(ctx context.Context, auth hatcheckclient.AuthConte
 	return view, nil
 }
 
-// archivedPosts returns the set of post hashes that are currently archived.
-// It reads every RelArchived relation in one request and replays them in log
-// order, so for each post the most recent entry decides: archived, then
-// unarchived, then archived again leaves it archived.
-func (s *Service) archivedPosts(ctx context.Context, auth hatcheckclient.AuthContext) (map[string]bool, error) {
+// archivedPosts returns the set of post hashes that are currently archived
+// in the notebook for tag.
+//
+// Two kinds of entry are read, and precedence (not time) decides between
+// them, because entries under different predicates can't be ordered:
+//
+//  1. Per-notebook entries (RelArchivedIn) for this tag. Replayed in log
+//     order, so for each post the most recent one decides.
+//  2. Global entries from when archiving was global (legacy "archived",
+//     then RelArchived, also replayed in log order). They decide only for
+//     posts with no per-notebook entry for this tag.
+//
+// So a post archived globally stays archived everywhere until it is
+// unarchived in a notebook, which brings it back in that notebook only.
+func (s *Service) archivedPosts(ctx context.Context, auth hatcheckclient.AuthContext, tag string) (map[string]bool, error) {
 	legacy, err := s.Hatcheck.RelationsByPredicate(ctx, auth, legacyRelArchived)
 	if err != nil {
 		return nil, err
 	}
-	current, err := s.Hatcheck.RelationsByPredicate(ctx, auth, RelArchived)
+	global, err := s.Hatcheck.RelationsByPredicate(ctx, auth, RelArchived)
 	if err != nil {
 		return nil, err
 	}
-	rels := append(legacy, current...)
-	archived := make(map[string]bool)
-	for _, r := range rels {
-		archived[r.From] = r.To == ArchivedTrue
+	perNotebook, err := s.Hatcheck.RelationsByPredicate(ctx, auth, RelArchivedIn)
+	if err != nil {
+		return nil, err
 	}
-	// Drop the posts whose latest entry was "unarchived", so the map holds
-	// only what is archived now.
-	for h, isArchived := range archived {
-		if !isArchived {
-			delete(archived, h)
+
+	state := make(map[string]bool)
+	for _, r := range append(legacy, global...) {
+		state[r.From] = r.To == ArchivedTrue
+	}
+	for _, r := range perNotebook {
+		t, archived, ok := parseArchivedIn(r.To)
+		if !ok || t != tag {
+			continue
+		}
+		state[r.From] = archived
+	}
+
+	// Keep only what is archived now.
+	archived := make(map[string]bool)
+	for h, isArchived := range state {
+		if isArchived {
+			archived[h] = true
 		}
 	}
 	return archived, nil
 }
 
-// SetArchived archives or unarchives the post with the given hash by
-// recording a relation on it; the post itself is never modified. It is safe
-// to repeat — the latest entry wins — and it applies to the post in every
-// notebook it appears in.
-func (s *Service) SetArchived(ctx context.Context, auth hatcheckclient.AuthContext, hash string, archived bool) error {
-	state := ArchivedFalse
-	if archived {
-		state = ArchivedTrue
-	}
-	if err := s.Hatcheck.CreateRelation(ctx, auth, hash, RelArchived, state); err != nil {
+// SetArchived archives or unarchives the post with the given hash in the
+// notebook for tag, by recording a relation on the post; the post itself is
+// never modified. It is safe to repeat — the latest entry wins — and it
+// leaves the post's state in every other notebook as it was.
+func (s *Service) SetArchived(ctx context.Context, auth hatcheckclient.AuthContext, tag, hash string, archived bool) error {
+	if err := s.Hatcheck.CreateRelation(ctx, auth, hash, RelArchivedIn, ArchivedInValue(tag, archived)); err != nil {
 		return fmt.Errorf("recording archived state: %w", err)
 	}
 	return nil
