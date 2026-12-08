@@ -1,6 +1,6 @@
 # Deep: business rules and logic
 
-Written 2026-12-01 from the code on `develop` (commit `3116286`), the tests in `server/`, and the design notes in the project. Rules are numbered so they can be referenced (for example "NB-4"). Each section names where the rule is enforced.
+Written 2026-12-01 from the code on `develop` (commit `3116286`), the tests in `server/`, and the design notes in `docs/`. Rules are numbered so they can be referenced (for example "NB-4"). Each section names where the rule is enforced.
 
 Updated 2026-12-03:
 
