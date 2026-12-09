@@ -203,12 +203,30 @@
         /* Theme toggle: round button pinned to the bottom of the menu bar.
            Shows a moon in light mode (click for dark) and a sun in dark mode
            (click for light). Only the icon for the current state is shown. */
-        .theme-toggle { margin-top: auto; border-radius: 50%; border-color: var(--border); }
+        .theme-toggle { border-radius: 50%; border-color: var(--border); }
         .theme-toggle .icon-sun { display: none; }
         :root[data-theme="dark"] .theme-toggle .icon-moon,
         :root[data-theme="rpc-dark"] .theme-toggle .icon-moon { display: none; }
         :root[data-theme="dark"] .theme-toggle .icon-sun,
         :root[data-theme="rpc-dark"] .theme-toggle .icon-sun { display: block; }
+
+        /* Export button: pinned to the bottom of the menu bar, just above the
+           theme toggle (it takes the auto margin that pushes both down). */
+        .export-btn { margin-top: auto; }
+        .export-status {
+            position: fixed; left: 60px; bottom: 16px; z-index: 1500;
+            display: none; align-items: center; gap: 12px;
+            max-width: min(420px, calc(100vw - 80px));
+            padding: 10px 14px; font-size: 13px;
+            background: var(--surface); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
+        .export-status.show { display: flex; }
+        .export-status button {
+            margin-left: auto; padding: 4px 10px; font: inherit; cursor: pointer;
+            background: var(--surface2); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
 
         /* ── App layout ──
            The sidebar sits on the left of the app grid. Only the right side
@@ -410,7 +428,8 @@
                 flex-direction: row; width: auto; padding: 6px 10px;
                 border-right: none; border-bottom: 1px solid var(--border);
             }
-            .theme-toggle { margin-top: 0; margin-left: auto; }
+            .export-btn { margin-top: 0; margin-left: auto; }
+            .export-status { left: 12px; bottom: 12px; }
             .app { display: flex; flex-direction: column; }
             .rail { min-width: 0; max-height: 30vh; }
             .flow-wrap.active { display: flex; flex-direction: column; }
@@ -449,6 +468,12 @@
     <button class="icon-btn" id="menu-notebook" onclick="showNotebook()"
             aria-pressed="false" title="Notebook" aria-label="Notebook">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M16 2v20"/></svg>
+    </button>
+    <!-- Download icon: Lucide "download" (https://lucide.dev, ISC license).
+         Saves a backup of everything in Deep as one file (see exportBackup). -->
+    <button class="icon-btn export-btn" id="export-btn" onclick="exportBackup()"
+            title="Export backup" aria-label="Export backup">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     </button>
     <!-- Moon and sun icons: Lucide (https://lucide.dev, ISC license). -->
     <button class="icon-btn theme-toggle" id="theme-toggle" onclick="toggleTheme()"
@@ -515,6 +540,10 @@
 </div>
 </div>
 
+<div class="export-status" id="export-status" role="status" aria-live="polite">
+    <span id="export-status-text"></span>
+    <button type="button" id="export-cancel" onclick="cancelExport()">Cancel</button>
+</div>
 <div class="toast" id="toast">
     <div class="toast-label" id="toast-label">Info</div>
     <div id="toast-msg"></div>
@@ -661,6 +690,101 @@ async function loadKnownTags() {
 // remembered across visits. Storage can be
 // unavailable (private windows, blocked site data), so every access is guarded.
 const SIDEBAR_KEY = 'deep_sidebar_open';
+
+// ── Backup export ──
+// Saves everything in Deep as one JSON Lines file (deep-backup-YYYY-MM-DD.jsonl),
+// one JSON object per line:
+//   header    format name, version and time
+//   name      a notebook document pointer (namespace, label, hash)
+//   relation  one Deep relation (rel, from, to), in Hatcheck's log order
+//   object    one stored object: hash, content, created, tags (failed: true if
+//             it could not be read)
+//   footer    counts, so a truncated file is recognizable
+// The browser drives it in small requests instead of asking the server for one
+// huge file, because the session token lasts only minutes and a 38,000-post
+// export takes longer than one request should. Nothing is written to Hatcheck.
+const EXPORT_BATCH = 200;
+let exportRunning = false;
+let exportCancelled = false;
+
+function setExportStatus(text, show) {
+    document.getElementById('export-status-text').textContent = text;
+    document.getElementById('export-status').classList.toggle('show', show);
+}
+
+function cancelExport() { exportCancelled = true; }
+
+async function exportJSON(url, options) {
+    if (exportCancelled) throw new Error('cancelled');
+    const res = await apiFetch(url, options);
+    if (!res.ok) throw new Error((await res.text()).trim() || ('request failed (' + res.status + ')'));
+    return res.json();
+}
+
+async function exportBackup() {
+    if (exportRunning) return;
+    exportRunning = true;
+    exportCancelled = false;
+    document.getElementById('export-btn').disabled = true;
+    const lines = [];
+    const add = obj => lines.push(JSON.stringify(obj) + '\n');
+    try {
+        setExportStatus('Backup: reading what is in Deep…', true);
+        const plan = await exportJSON(`${API}/export/plan`);
+        add({ type: 'header', format: 'deep-backup', version: 1, app: 'Deep', created: new Date().toISOString() });
+        plan.names.forEach(n => add({ type: 'name', ...n }));
+        plan.relations.forEach(r => add({ type: 'relation', ...r }));
+
+        // Every hash worth saving: whatever carries a tag, plus whatever the
+        // names and relations point at (a notebook document need not carry a
+        // tag of its own).
+        const hashes = new Set();
+        plan.names.forEach(n => hashes.add(n.hash));
+        plan.relations.forEach(r => {
+            hashes.add(r.from);
+            if (/supersedes$|merged-from$/.test(r.rel)) hashes.add(r.to);
+        });
+        for (let i = 0; i < plan.tags.length; i++) {
+            setExportStatus(`Backup: finding posts (tag ${i + 1} of ${plan.tags.length})…`, true);
+            const t = await exportJSON(`${API}/export/hashes?tag=${encodeURIComponent(plan.tags[i])}`);
+            t.hashes.forEach(h => hashes.add(h));
+        }
+
+        const all = Array.from(hashes);
+        let failed = 0;
+        for (let i = 0; i < all.length; i += EXPORT_BATCH) {
+            setExportStatus(`Backup: saving ${Math.min(i + EXPORT_BATCH, all.length).toLocaleString()} of ${all.length.toLocaleString()}…`, true);
+            const batch = await exportJSON(`${API}/export/objects`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hashes: all.slice(i, i + EXPORT_BATCH) }),
+            });
+            batch.objects.forEach(o => { if (o.failed) failed++; add({ type: 'object', ...o }); });
+        }
+
+        add({ type: 'footer', objects: all.length, failed: failed, names: plan.names.length, relations: plan.relations.length });
+        const d = new Date();
+        const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        const url = URL.createObjectURL(new Blob(lines, { type: 'application/x-ndjson' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `deep-backup-${stamp}.jsonl`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        if (failed) showToast('Backup saved', failed + ' of ' + all.length + ' items could not be read and are marked failed in the file.', true);
+        else showToast('Backup saved', all.length.toLocaleString() + ' items in deep-backup-' + stamp + '.jsonl');
+    } catch (err) {
+        if (err.message === 'cancelled') showToast('Backup cancelled', 'Nothing was downloaded.');
+        else if (err.message !== 'Session expired') showToast('Backup failed', err.message + ' Nothing was downloaded.', true);
+        // An expired session already told the user and signed out.
+    } finally {
+        exportRunning = false;
+        document.getElementById('export-btn').disabled = false;
+        setExportStatus('', false);
+    }
+}
 
 // Theme toggle: light <-> dark. rpc-dark counts as dark (switching from it
 // goes to light); it stays reachable via localStorage deep_theme.

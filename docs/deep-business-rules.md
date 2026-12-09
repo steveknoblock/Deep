@@ -176,7 +176,7 @@ Merging is done entirely in the browser. The server has no merge call.
 ## 10. UI state and layout
 
 - **UI-1.** Two views, chosen from the menu bar and tracked in `currentView`: **Quick note** (the home view: the quick-compose editor) and **Notebook** (the notebook list, then the document left and the stream right). A signed-in page starts on Quick note.
-- **UI-2.** The menu bar has a Quick note item and a Notebook item. Both are views and neither is ever dimmed. Exactly one is highlighted, the one for the view on screen; the highlight never means "the list is open". Quick note shows the quick editor, with no notebook list and no open icon. Notebook shows the Notebook view with the list. If a notebook was open before, it comes back without reloading its document, so unsaved edits stay, and only the stream is refreshed, since quick notes written meanwhile may carry the tag. If none has been opened yet, the view shows the list and "Choose a notebook from the list." Clicking Notebook while already in that view does nothing. The Notebook item's tooltip is "Notebook", or "Notebook #tag" once one has been opened. *(syncLayout, showHome, showNotebook)*
+- **UI-2.** The menu bar has a Quick note item and a Notebook item (below them, pinned to the bottom, are the Export backup button, see EXP-1, and the theme toggle). Both are views and neither is ever dimmed. Exactly one is highlighted, the one for the view on screen; the highlight never means "the list is open". Quick note shows the quick editor, with no notebook list and no open icon. Notebook shows the Notebook view with the list. If a notebook was open before, it comes back without reloading its document, so unsaved edits stay, and only the stream is refreshed, since quick notes written meanwhile may carry the tag. If none has been opened yet, the view shows the list and "Choose a notebook from the list." Clicking Notebook while already in that view does nothing. The Notebook item's tooltip is "Notebook", or "Notebook #tag" once one has been opened. *(syncLayout, showHome, showNotebook)*
 - **UI-3.** Opening a notebook increments a load generation counter. A response for an older open is dropped, so a slow first page cannot render over a newer notebook. "Load older posts" and "Show archived" use the same check, and they never request a page while another request is in flight.
 - **UI-4.** "Load older posts" appends the next page without touching the document text. The footer under the stream holds only the archived toggle and, when more remain, that button; it hides itself when neither is needed. The post count is in the header (UI-8).
 - **UI-5.** The notebook list (sidebar) belongs to the Notebook view and is never shown in Quick note. It is open on a first visit. Its close icon closes it, and the choice is remembered in `localStorage` under `deep_sidebar_open`; a saved choice wins on later visits and is restored whenever the Notebook view is shown. While it is closed in the Notebook view, an open icon sits beside the header title; the open icon is hidden everywhere else. Exception: while no notebook is open, the list stays open and its close icon is hidden, whatever the saved choice, and the saved choice is not changed. Storage failures are ignored.
@@ -206,7 +206,18 @@ Items found while reading, and items already in `design-backlog.md`.
 - Let the menu bar choose between sidebar menus.
 - Infinite scroll for the stream.
 - Automatic YAML metadata in the document on save.
-- Whole-Deep export including posts and older versions.
+- ~~Whole-Deep export including posts and older versions.~~ Built as the backup export (section 12).
+
+## 12. Backup export
+
+A backup saves everything in Deep as one file, without going through Hatcheck. It is driven by the browser in small requests, because the session token lasts only minutes and a whole-Deep export takes longer than one request should.
+
+- **EXP-1.** The menu bar has an Export backup button (download icon), above the theme toggle. It is available in every view. Clicking it runs `exportBackup()`, which saves `deep-backup-YYYY-MM-DD.jsonl` to the browser's downloads. While it runs the button is disabled and a status line shows progress with a Cancel button. Nothing is written to Hatcheck and no names are left behind.
+- **EXP-2.** What is saved: every object carrying any tag in Hatcheck's tag index (so posts under tags with no notebook are included, and archived posts are included), every notebook document name (`deep/notebook/` and the legacy `notebook/`), every older document version, and every Deep relation. Documents are found through the names and the `deep:supersedes` / `deep:merged-from` relations as well as through tags, because a document need not carry a tag of its own.
+- **EXP-3.** File format, one JSON object per line, with a `type` field: `header` (format `deep-backup`, version, time), `name` (namespace, label, hash), `relation` (rel, from, to), `object` (hash, content, created, tags) and a closing `footer` with counts. Relations are written legacy predicates first, then prefixed ones, each in Hatcheck's log order, so replaying them gives the same latest-wins archived state. An object that could not be read is written with `failed: true`; the footer counts them.
+- **EXP-4.** Requests: `GET /export/plan` (tags, names, relations), `GET /export/hashes?tag=` (objects under one tag) and `POST /export/objects` with `{"hashes":[...]}`, at most 200 per call (`notebook.MaxExportBatch`), returning content, creation time and tags. All three need the usual `Authorization` header (AUTH-1).
+- **EXP-5.** If the session expires or Hatcheck rejects it (401), a batch fails with that status instead of returning "failed" objects; the page signs out as usual (see AUTH rules) and no file is downloaded. Cancel, or any other error, also downloads nothing. A partial file is never offered.
+- **EXP-6.** Whole-file memory: the file is built in the browser before it is downloaded, so a very large store needs that much browser memory. There is no restore feature yet; the file is meant to be complete enough to build one.
 
 ---
 
@@ -220,6 +231,9 @@ Items found while reading, and items already in `design-backlog.md`.
 | `POST /posts` | 3 |
 | `POST /notebook/{tag}/posts` | 3 (POST-8) |
 | `POST /notebook/{tag}/posts/{hash}/archive`, `/unarchive` | 6 |
+| `GET /export/plan` | 12 |
+| `GET /export/hashes?tag=` | 12 |
+| `POST /export/objects` | 12 |
 | `/ui/` | static files |
 
 ## Appendix: relations and names Deep writes

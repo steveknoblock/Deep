@@ -193,6 +193,24 @@ func (c *Client) QueryTag(ctx context.Context, auth AuthContext, tag string) ([]
 	return hashes, nil
 }
 
+// Tags returns every tag key in Hatcheck's tag index (GET /tags): all tags in
+// the store, not only those that have a notebook document.
+func (c *Client) Tags(ctx context.Context, auth AuthContext) ([]string, error) {
+	res, err := c.doRequest(ctx, http.MethodGet, "/tags", nil, auth, "")
+	if err != nil {
+		return nil, err
+	}
+	body, err := readAndCheck(res)
+	if err != nil {
+		return nil, err
+	}
+	var tags []string
+	if err := json.Unmarshal(body, &tags); err != nil {
+		return nil, fmt.Errorf("hatcheckclient: malformed tags response: %w", err)
+	}
+	return tags, nil
+}
+
 // Names lists every name in the given namespace.
 func (c *Client) Names(ctx context.Context, auth AuthContext, namespace string) ([]NameEntry, error) {
 	path := "/names?namespace=" + url.QueryEscape(namespace)
