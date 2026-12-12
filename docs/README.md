@@ -11,6 +11,7 @@ This directory is the one home for docs that describe the code. Edit them here, 
 | `menu-bar-and-header-design.md` | Design notes and decisions for the menu bar views and the notebook header. |
 | `design-backlog.md` | Open design items, items considered and set aside, and a log of what is done. |
 | `archiving-external-index.md` | Archiving idea considered and not adopted. |
+| `archiving-original-plan.md` | Planning notes from before archiving was built. Historical record. |
 | `dark-mode-visual-design.md` | Dark mode color notes. |
 
 ## Still only in the project
@@ -21,4 +22,3 @@ These have not been moved into the repo, so they have one copy each. If one of t
 - `deep-css-colors.xlsx`
 - `claude/multi-tag-notes.md`
 - `claude/archiving-handoff.md`
-- `Plans for Offering Deletion or Archiving of Deep Posts`
