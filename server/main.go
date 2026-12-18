@@ -5,7 +5,9 @@
 // and holds no credentials or data of its own. Every call it makes to
 // Hatcheck carries the calling browser's own session and capability,
 // obtained by logging into Hatcheck directly; identity and access control
-// stay entirely Hatcheck's concern.
+// stay entirely Hatcheck's concern. The one thing Deep adds is an app key
+// that says "this is Deep", so Hatcheck can count rate limits for Deep apart
+// from other applications. It grants no access.
 package main
 
 import (
@@ -19,7 +21,7 @@ import (
 func main() {
 	cfg := LoadConfig()
 
-	hc := hatcheckclient.New(cfg.HatcheckURL)
+	hc := hatcheckclient.New(cfg.HatcheckURL).WithAppKey(cfg.AppKey)
 	svc := notebook.NewService(hc)
 
 	mux := http.NewServeMux()

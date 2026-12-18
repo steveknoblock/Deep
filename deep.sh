@@ -11,7 +11,7 @@
 #   ./deep.sh status
 #   ./deep.sh logs      follow the log (Ctrl-C to leave)
 #
-# Settings (DEEP_PORT, DEEP_UI, HATCHECK_URL) are read from .env if present.
+# Settings (DEEP_PORT, DEEP_UI, HATCHECK_URL, HATCHECK_APP_KEY) are read from .env if present.
 set -u
 
 cd "$(dirname "$(readlink -f "$0")")" || exit 1

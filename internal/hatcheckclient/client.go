@@ -15,6 +15,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // AuthContext carries the caller's identity through to Hatcheck. SessionJWT
@@ -26,19 +29,78 @@ type AuthContext struct {
 	CapabilityToken string
 }
 
+// Rate-limit handling. Hatcheck answers 429 with a Retry-After header when a
+// caller is over its limit, before it has done anything with the request, so
+// waiting and sending the same request again is safe, writes included.
+const (
+	// DefaultMaxRetries is how many times a request refused with 429 is sent
+	// again before the 429 is passed on as an error.
+	DefaultMaxRetries = 3
+	// maxRetryWait caps one wait, whatever Retry-After says, so a page load
+	// is slowed rather than stalled.
+	maxRetryWait = 5 * time.Second
+)
+
+// appKeyHeader names the header Deep identifies itself with. It says only
+// which application is calling, so Hatcheck can count rate limits for Deep
+// apart from other applications. It grants no access: the user's session
+// and capability still decide that.
+const appKeyHeader = "X-App-Key"
+
 // Client talks to a single Hatcheck server over HTTP.
 type Client struct {
 	BaseURL string
 	HTTP    *http.Client
+	// AppKey is Deep's key from Hatcheck's HATCHECK_APP_KEYS setting. Empty
+	// means calls are made as "direct", sharing that rate limit allowance.
+	AppKey string
+	// MaxRetries is how many times a 429 is retried (default 3, 0 for none).
+	MaxRetries int
+
+	// sleep waits for d or until ctx is done. Replaced in tests.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // New creates a Client for the given Hatcheck base URL (e.g.
 // "http://localhost:8090"), with no trailing slash expected.
 func New(baseURL string) *Client {
 	return &Client{
-		BaseURL: baseURL,
-		HTTP:    &http.Client{},
+		BaseURL:    baseURL,
+		HTTP:       &http.Client{},
+		MaxRetries: DefaultMaxRetries,
+		sleep:      sleepContext,
 	}
+}
+
+// WithAppKey sets the key Deep identifies itself to Hatcheck with and
+// returns the client.
+func (c *Client) WithAppKey(key string) *Client {
+	c.AppKey = key
+	return c
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// retryWait is how long to wait before retrying a 429: what Retry-After
+// asks for (whole seconds), at least one second, at most maxRetryWait.
+func retryWait(res *http.Response) time.Duration {
+	wait := time.Second
+	if secs, err := strconv.Atoi(strings.TrimSpace(res.Header.Get("Retry-After"))); err == nil && secs > 1 {
+		wait = time.Duration(secs) * time.Second
+	}
+	if wait > maxRetryWait {
+		wait = maxRetryWait
+	}
+	return wait
 }
 
 // ObjectMeta mirrors Hatcheck's GET /object-meta response.
@@ -77,26 +139,52 @@ type StashResult struct {
 // instead of auth.CapabilityToken — needed for calls like SetName that
 // require a specific object-scoped capability rather than the caller's
 // ambient one.
+//
+// A request Hatcheck refuses with 429 is sent again after the wait
+// Retry-After asks for, up to MaxRetries times. If it is still refused, the
+// 429 response is returned like any other and surfaces as a StatusError.
 func (c *Client) doRequest(ctx context.Context, method, path string, body []byte, auth AuthContext, capabilityOverride string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-
 	if auth.SessionJWT == "" {
 		return nil, fmt.Errorf("hatcheckclient: missing session JWT")
 	}
-	req.Header.Set("Authorization", "Bearer "+auth.SessionJWT)
-
 	capToken := auth.CapabilityToken
 	if capabilityOverride != "" {
 		capToken = capabilityOverride
 	}
-	if capToken != "" {
-		req.Header.Set("X-Capability-Token", capToken)
+	sleep := c.sleep
+	if sleep == nil {
+		sleep = sleepContext
 	}
 
-	return c.HTTP.Do(req)
+	for attempt := 0; ; attempt++ {
+		// A new request each time: the body reader is used up by an attempt.
+		req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+auth.SessionJWT)
+		if capToken != "" {
+			req.Header.Set("X-Capability-Token", capToken)
+		}
+		if c.AppKey != "" {
+			req.Header.Set(appKeyHeader, c.AppKey)
+		}
+
+		res, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode != http.StatusTooManyRequests || attempt >= c.MaxRetries {
+			return res, nil
+		}
+
+		wait := retryWait(res)
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // StatusError is returned when Hatcheck answers with a non-2xx status. It
@@ -122,6 +210,16 @@ func readAndCheck(res *http.Response) ([]byte, error) {
 		return nil, err
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		// Hatcheck refuses a key it does not know with 401, which the
+		// browser reads as "your session expired" and signs the user out.
+		// The fault is Deep's setup, not the user's session, so report it
+		// as an upstream failure (502) that says what to fix.
+		if res.StatusCode == http.StatusUnauthorized && strings.HasPrefix(string(body), "unknown app key") {
+			return nil, &StatusError{
+				Code: http.StatusBadGateway,
+				Body: "Hatcheck does not accept Deep's app key; check HATCHECK_APP_KEY in Deep's settings against HATCHECK_APP_KEYS in Hatcheck's",
+			}
+		}
 		return nil, &StatusError{Code: res.StatusCode, Body: string(body)}
 	}
 	return body, nil

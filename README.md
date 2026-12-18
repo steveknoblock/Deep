@@ -55,6 +55,9 @@ Deep listens on port 8091 by default and serves its own UI at `http://localhost:
 | `DEEP_PORT` | `8091` | Port Deep listens on. |
 | `HATCHECK_URL` | `http://localhost:8090` | Base URL of the Hatcheck server Deep calls. |
 | `DEEP_UI` | `./ui` | Directory of static UI files Deep serves at `/ui/`. |
+| `HATCHECK_APP_KEY` | *(unset)* | Deep's key from Hatcheck's `HATCHECK_APP_KEYS` (the entry named `deep`). It tells Hatcheck which application is calling so rate limits are counted for Deep on its own. It grants no access, so users still sign in to Hatcheck. Without it Deep's calls count as `direct`. If Hatcheck rejects the key, Deep reports an error naming the setting. |
+
+When Hatcheck answers `429 Too Many Requests`, Deep waits as long as Hatcheck's `Retry-After` header asks (at most 5 seconds) and tries again, up to 3 times, before reporting the error.
 
 ## Signing in
 
