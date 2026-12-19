@@ -39,6 +39,9 @@ type fakeHatcheck struct {
 	archivedInLog    []hatcheckclient.Relation
 	legacyPredicates bool
 	posted           []hatcheckclient.Relation // every relation posted, any predicate
+	// versionOwner is the owner the fake reports on the document's version
+	// relations (supersedes, merged-from). Empty means unowned.
+	versionOwner string
 }
 
 func (f *fakeHatcheck) hashes() []string {
@@ -55,6 +58,8 @@ func (f *fakeHatcheck) hashes() []string {
 func (f *fakeHatcheck) handler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch r.URL.Path {
+	case "/whoami":
+		json.NewEncoder(w).Encode(map[string]string{"user_id": testUser})
 	case "/names":
 		names := []map[string]string{}
 		if f.docHash != "" && q.Get("namespace") == notebook.Namespace {
@@ -102,10 +107,10 @@ func (f *fakeHatcheck) handler(w http.ResponseWriter, r *http.Request) {
 			supersedes, mergedFrom = "supersedes", "merged-from"
 		}
 		if q.Get("hash") == f.docHash && f.oldVersion != "" {
-			out = append(out, hatcheckclient.Relation{From: f.docHash, Rel: supersedes, To: f.oldVersion})
+			out = append(out, hatcheckclient.Relation{From: f.docHash, Rel: supersedes, To: f.oldVersion, Owner: f.versionOwner})
 		}
 		if q.Get("hash") == f.docHash {
-			out = append(out, hatcheckclient.Relation{From: f.docHash, Rel: mergedFrom, To: "p002"})
+			out = append(out, hatcheckclient.Relation{From: f.docHash, Rel: mergedFrom, To: "p002", Owner: f.versionOwner})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"outgoing": out, "incoming": []any{}})
 	case "/fetch":

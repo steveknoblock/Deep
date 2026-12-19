@@ -59,6 +59,16 @@ Deep listens on port 8091 by default and serves its own UI at `http://localhost:
 
 When Hatcheck answers `429 Too Many Requests`, Deep waits as long as Hatcheck's `Retry-After` header asks (at most 5 seconds) and tries again, up to 3 times, before reporting the error.
 
+## Whose notebooks
+
+Each user has their own notebook for every tag. A notebook's current document is the Hatcheck name `<user ID>/deep/notebook/<tag>`, and Hatcheck lets a user change only names that start with their own user ID, so nobody else can repoint it. Deep learns the user ID by asking Hatcheck (`GET /whoami`), not from anything the browser sends.
+
+Posts are still shared: reading and tags are open in Hatcheck, so a post tagged `#ideas` appears in everyone's `#ideas` stream. What is private to each user is the notebook document, and which posts are archived, merged or superseded in it. Deep follows only the signed-in user's own relations for that (plus older relations recorded before owners were kept), so someone else cannot archive or hide your posts by recording relations about them.
+
+**Older notebooks.** Documents saved before this change live under the shared names `deep/notebook/<tag>` (and, older still, `notebook/<tag>`). Deep still reads them, so nothing disappears. They belong to no user, and only a Hatcheck admin can change them. The first time you save a notebook, Deep writes your new version under your own name, with a supersedes relation back to the old one; from then on yours is the one you see. A name in your own namespace wins over the shared one for the same tag.
+
+While those shared names exist, every user starts from them as the document for a tag they have not saved yet. That is fine while you are the only user. Before adding another, either move the old documents under your own user ID or ask for a setting that hides them.
+
 ## Signing in
 
 Deep has no login of its own. Sign in to Hatcheck as usual (magic link), then click the **Notebook →** button in Hatcheck's UI. Hatcheck hands your session and capability token to Deep in the URL, and Deep keeps them in its own browser session storage. Hatcheck and Deep run on different origins, which is why the hand-off is needed.

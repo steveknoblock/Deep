@@ -123,6 +123,10 @@ type Relation struct {
 	From string `json:"from"`
 	Rel  string `json:"rel"`
 	To   string `json:"to"`
+	// Owner is the user who recorded the relation, set by Hatcheck. Empty
+	// means it was recorded before owners were kept (or by the local command
+	// line), which Deep treats as trusted history.
+	Owner string `json:"owner,omitempty"`
 }
 
 // StashResult mirrors Hatcheck's POST /stash response. Capability is the
@@ -322,6 +326,27 @@ func (c *Client) SetName(ctx context.Context, auth AuthContext, namespace, label
 	}
 	_, err = readAndCheck(res)
 	return err
+}
+
+// WhoAmI asks Hatcheck which user the session belongs to and returns the
+// user's ID. Hatcheck has verified the session, so the answer can be
+// trusted, unlike anything the browser claims about itself.
+func (c *Client) WhoAmI(ctx context.Context, auth AuthContext) (string, error) {
+	res, err := c.doRequest(ctx, http.MethodGet, "/whoami", nil, auth, "")
+	if err != nil {
+		return "", err
+	}
+	body, err := readAndCheck(res)
+	if err != nil {
+		return "", err
+	}
+	var parsed struct {
+		UserID string `json:"user_id"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", fmt.Errorf("hatcheckclient: malformed whoami response: %w", err)
+	}
+	return parsed.UserID, nil
 }
 
 // Relations returns every relation with the given hash on either end.

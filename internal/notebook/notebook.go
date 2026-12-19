@@ -18,20 +18,38 @@ import (
 	"github.com/steveknoblock/Deep/internal/hatcheckclient"
 )
 
-// Namespace is the Hatcheck name namespace used for notebook documents:
-// each tag's current document is deep/notebook/<tag> in Hatcheck's NameIndex.
-// The "deep/" prefix makes the names identifiable as Deep's: Hatcheck's
-// namespace is only the part of a label before its first "/", so
-// GET /namespaces lists "deep", and a whole-namespace export of
-// "deep/notebook" selects exactly Deep's documents.
+// Namespace is the shared, unowned namespace notebook documents lived in
+// before each user had their own: deep/notebook/<tag>. It is still read, so a
+// notebook that has not been saved since keeps working, but never written —
+// Hatcheck lets only an admin change names there. Saving a notebook writes
+// its name under the user's own namespace (see NamespaceFor), which moves
+// that notebook over the next time it is saved.
 const Namespace = "deep/notebook"
 
+// NamespaceFor is the namespace holding one user's notebook documents:
+// <user ID>/deep/notebook, so each tag's current document is
+// <user ID>/deep/notebook/<tag>. Hatcheck lets a user change only names that
+// start with their own user ID, so no one else can repoint it, and a
+// whole-namespace export of it selects exactly that user's documents.
+func NamespaceFor(userID string) string { return userID + "/" + Namespace }
+
 // LegacyNamespace is where documents lived before Namespace was adopted
-// (notebook/<tag>). It is still read, so documents that haven't been saved
-// since keep working, but never written: saving a document writes its name
-// under Namespace, which moves that notebook over the next time it is saved.
-// A name under Namespace takes precedence over one under LegacyNamespace.
+// (notebook/<tag>). It is read like Namespace, and never written.
+//
+// A name under the user's own namespace takes precedence over one under
+// Namespace, which takes precedence over one under LegacyNamespace. Until a
+// notebook is saved, a user therefore starts from the old shared document of
+// the same tag, if there is one.
 const LegacyNamespace = "notebook"
+
+// trusted reports whether a relation counts for userID's notebooks: one they
+// made themselves, or one with no owner, which predates owners being kept.
+// Reading is open to every user, so anyone can record a relation about
+// anyone's post; only the notebook owner's own relations may decide what is
+// archived, merged or superseded in their notebook.
+func trusted(r hatcheckclient.Relation, userID string) bool {
+	return r.Owner == "" || r.Owner == userID
+}
 
 // Document is the current, editable text for a tag.
 type Document struct {
@@ -181,11 +199,15 @@ type Service struct {
 	// versionInfoCache memoizes, per hash, its supersedes-predecessor and
 	// the posts merged into it. Both are immutable facts once the relevant
 	// relations are written — they never need invalidating — so a single
-	// process-wide cache, shared across every request and every user, is
-	// strictly correct, not just an optimization. (The equivalent cache in
+	// process-wide cache, shared across every request, is strictly correct,
+	// not just an optimization. It is keyed by user as well as hash because
+	// which relations count depends on whose notebook is being read. (The equivalent cache in
 	// notebook.html's earlier, client-side version was necessarily
 	// per-browser-tab; here it's shared for real.)
-	versionInfoCache sync.Map // hash (string) -> versionInfo
+	versionInfoCache sync.Map // userID + NUL + hash (string) -> versionInfo
+
+	// identities remembers which user each session belongs to.
+	identities identityCache
 }
 
 // versionInfo holds what a single hash's relations say about it: what it
@@ -200,29 +222,25 @@ func NewService(hc *hatcheckclient.Client) *Service {
 	return &Service{Hatcheck: hc}
 }
 
-// documentNames returns every tag's current document name, reading Namespace
-// and LegacyNamespace and letting an entry under Namespace win over one for
-// the same tag under LegacyNamespace. The result is sorted case-insensitively
-// by label, the order Hatcheck gives a single namespace, so merging the two
-// doesn't change how notebooks are listed.
-func (s *Service) documentNames(ctx context.Context, auth hatcheckclient.AuthContext) ([]hatcheckclient.NameEntry, error) {
-	current, err := s.Hatcheck.Names(ctx, auth, Namespace)
-	if err != nil {
-		return nil, err
-	}
-	legacy, err := s.Hatcheck.Names(ctx, auth, LegacyNamespace)
-	if err != nil {
-		return nil, err
-	}
-	seen := make(map[string]bool, len(current))
-	merged := make([]hatcheckclient.NameEntry, 0, len(current)+len(legacy))
-	for _, n := range current {
-		seen[n.Label] = true
-		merged = append(merged, n)
-	}
-	for _, n := range legacy {
-		if !seen[n.Label] {
-			merged = append(merged, n)
+// documentNames returns every tag's current document name for userID,
+// reading the user's own namespace, then Namespace, then LegacyNamespace, and
+// letting an entry in an earlier one win over one for the same tag in a later
+// one. The result is sorted case-insensitively by label, the order Hatcheck
+// gives a single namespace, so merging them doesn't change how notebooks are
+// listed.
+func (s *Service) documentNames(ctx context.Context, auth hatcheckclient.AuthContext, userID string) ([]hatcheckclient.NameEntry, error) {
+	seen := make(map[string]bool)
+	var merged []hatcheckclient.NameEntry
+	for _, ns := range []string{NamespaceFor(userID), Namespace, LegacyNamespace} {
+		names, err := s.Hatcheck.Names(ctx, auth, ns)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range names {
+			if !seen[n.Label] {
+				seen[n.Label] = true
+				merged = append(merged, n)
+			}
 		}
 	}
 	sort.SliceStable(merged, func(i, j int) bool {
@@ -234,7 +252,11 @@ func (s *Service) documentNames(ctx context.Context, auth hatcheckclient.AuthCon
 // ListNotebooks returns every tag that currently has a document, preceded by
 // the always-present uncategorized tag.
 func (s *Service) ListNotebooks(ctx context.Context, auth hatcheckclient.AuthContext) ([]string, error) {
-	names, err := s.documentNames(ctx, auth)
+	userID, err := s.userID(ctx, auth)
+	if err != nil {
+		return nil, fmt.Errorf("listing notebooks: %w", err)
+	}
+	names, err := s.documentNames(ctx, auth, userID)
 	if err != nil {
 		return nil, fmt.Errorf("listing notebooks: %w", err)
 	}
@@ -253,8 +275,9 @@ func (s *Service) ListNotebooks(ctx context.Context, auth hatcheckclient.AuthCon
 // resolveVersionInfo returns hash's supersedes-predecessor and the posts
 // merged into it, fetching /relations once and caching the result forever
 // per Service's doc comment.
-func (s *Service) resolveVersionInfo(ctx context.Context, auth hatcheckclient.AuthContext, hash string) (versionInfo, error) {
-	if cached, ok := s.versionInfoCache.Load(hash); ok {
+func (s *Service) resolveVersionInfo(ctx context.Context, auth hatcheckclient.AuthContext, userID, hash string) (versionInfo, error) {
+	cacheKey := userID + "\x00" + hash
+	if cached, ok := s.versionInfoCache.Load(cacheKey); ok {
 		return cached.(versionInfo), nil
 	}
 
@@ -267,6 +290,9 @@ func (s *Service) resolveVersionInfo(ctx context.Context, auth hatcheckclient.Au
 
 	var info versionInfo
 	for _, r := range outgoing {
+		if !trusted(r, userID) {
+			continue // someone else's claim about this document
+		}
 		switch r.Rel {
 		case RelSupersedes, legacyRelSupersedes:
 			if info.predecessor == "" {
@@ -276,7 +302,7 @@ func (s *Service) resolveVersionInfo(ctx context.Context, auth hatcheckclient.Au
 			info.mergedFrom = append(info.mergedFrom, r.To)
 		}
 	}
-	s.versionInfoCache.Store(hash, info)
+	s.versionInfoCache.Store(cacheKey, info)
 	return info, nil
 }
 
@@ -288,13 +314,13 @@ func (s *Service) resolveVersionInfo(ctx context.Context, auth hatcheckclient.Au
 // relations record, so the stream can exclude every past version (not only
 // the current one) and flag every post that was ever merged in, even if
 // via an earlier version than the one currently live.
-func (s *Service) documentVersionChain(ctx context.Context, auth hatcheckclient.AuthContext, startHash string) (versions map[string]bool, merged map[string]bool, err error) {
+func (s *Service) documentVersionChain(ctx context.Context, auth hatcheckclient.AuthContext, userID, startHash string) (versions map[string]bool, merged map[string]bool, err error) {
 	versions = make(map[string]bool)
 	merged = make(map[string]bool)
 	current := startHash
 	for current != "" && !versions[current] {
 		versions[current] = true
-		info, err := s.resolveVersionInfo(ctx, auth, current)
+		info, err := s.resolveVersionInfo(ctx, auth, userID, current)
 		if err != nil {
 			// Stop walking rather than fail the whole view — a partial
 			// chain still excludes/flags what it found, which is strictly
@@ -312,8 +338,8 @@ func (s *Service) documentVersionChain(ctx context.Context, auth hatcheckclient.
 // currentDocumentHash resolves deep/notebook/<tag> (or, failing that, the
 // legacy notebook/<tag>) to its current hash, or "" if the tag has no
 // document yet.
-func (s *Service) currentDocumentHash(ctx context.Context, auth hatcheckclient.AuthContext, tag string) (string, error) {
-	names, err := s.documentNames(ctx, auth)
+func (s *Service) currentDocumentHash(ctx context.Context, auth hatcheckclient.AuthContext, userID, tag string) (string, error) {
+	names, err := s.documentNames(ctx, auth, userID)
 	if err != nil {
 		return "", err
 	}
@@ -336,7 +362,11 @@ func (s *Service) currentDocumentHash(ctx context.Context, auth hatcheckclient.A
 // order they were stored, so Deep pages from the newest end without fetching
 // the posts it skips, and the cursor is the hash of the last post returned.
 func (s *Service) GetNotebook(ctx context.Context, auth hatcheckclient.AuthContext, tag string, page PageOptions) (*View, error) {
-	docHash, err := s.currentDocumentHash(ctx, auth, tag)
+	userID, err := s.userID(ctx, auth)
+	if err != nil {
+		return nil, fmt.Errorf("identifying user: %w", err)
+	}
+	docHash, err := s.currentDocumentHash(ctx, auth, userID, tag)
 	if err != nil {
 		return nil, fmt.Errorf("resolving document: %w", err)
 	}
@@ -358,13 +388,13 @@ func (s *Service) GetNotebook(ctx context.Context, auth hatcheckclient.AuthConte
 	var superseded map[string]bool
 	var merged map[string]bool
 	if docHash != "" {
-		superseded, merged, err = s.documentVersionChain(ctx, auth, docHash)
+		superseded, merged, err = s.documentVersionChain(ctx, auth, userID, docHash)
 		if err != nil {
 			return nil, fmt.Errorf("walking document version chain: %w", err)
 		}
 	}
 
-	archived, err := s.archivedPosts(ctx, auth, tag)
+	archived, err := s.archivedPosts(ctx, auth, userID, tag)
 	if err != nil {
 		return nil, fmt.Errorf("reading archived posts: %w", err)
 	}
@@ -452,7 +482,7 @@ func (s *Service) GetNotebook(ctx context.Context, auth hatcheckclient.AuthConte
 //
 // So a post archived globally stays archived everywhere until it is
 // unarchived in a notebook, which brings it back in that notebook only.
-func (s *Service) archivedPosts(ctx context.Context, auth hatcheckclient.AuthContext, tag string) (map[string]bool, error) {
+func (s *Service) archivedPosts(ctx context.Context, auth hatcheckclient.AuthContext, userID, tag string) (map[string]bool, error) {
 	legacy, err := s.Hatcheck.RelationsByPredicate(ctx, auth, legacyRelArchived)
 	if err != nil {
 		return nil, err
@@ -466,11 +496,19 @@ func (s *Service) archivedPosts(ctx context.Context, auth hatcheckclient.AuthCon
 		return nil, err
 	}
 
+	// Only the notebook owner's own entries count: anyone can record an
+	// "archived" relation about any post, and must not be able to hide
+	// someone else's.
 	state := make(map[string]bool)
 	for _, r := range append(legacy, global...) {
-		state[r.From] = r.To == ArchivedTrue
+		if trusted(r, userID) {
+			state[r.From] = r.To == ArchivedTrue
+		}
 	}
 	for _, r := range perNotebook {
+		if !trusted(r, userID) {
+			continue
+		}
 		t, archived, ok := parseArchivedIn(r.To)
 		if !ok || t != tag {
 			continue
@@ -534,7 +572,7 @@ func (s *Service) fetchPost(ctx context.Context, auth hatcheckclient.AuthContext
 // SaveDocument writes content as the new document for tag: it resolves the
 // tag's current document itself (rather than trusting a client-supplied
 // "previous hash", which removes an entire class of client-side race),
-// stashes the new content, repoints deep/notebook/<tag> at it, and — if a
+// stashes the new content, repoints the user's own <user ID>/deep/notebook/<tag> at it, and — if a
 // previous version existed — records a supersedes relation from the new
 // version back to it. mergedHashes are the post hashes the client actually
 // merged into this save (tracked client-side, since merging itself is a
@@ -542,7 +580,11 @@ func (s *Service) fetchPost(ctx context.Context, auth hatcheckclient.AuthContext
 // relation is recorded per hash, so the stream can later show which posts
 // have been merged in.
 func (s *Service) SaveDocument(ctx context.Context, auth hatcheckclient.AuthContext, tag, content string, mergedHashes []string) (Document, error) {
-	previousHash, err := s.currentDocumentHash(ctx, auth, tag)
+	userID, err := s.userID(ctx, auth)
+	if err != nil {
+		return Document{}, fmt.Errorf("identifying user: %w", err)
+	}
+	previousHash, err := s.currentDocumentHash(ctx, auth, userID, tag)
 	if err != nil {
 		return Document{}, fmt.Errorf("resolving previous document: %w", err)
 	}
@@ -555,7 +597,7 @@ func (s *Service) SaveDocument(ctx context.Context, auth hatcheckclient.AuthCont
 	// /name requires PermWrite; the caller's ambient capability is normally
 	// a PermRead wildcard. Stash's own hash-scoped write capability for the
 	// object just created is the one that satisfies this check.
-	if err := s.Hatcheck.SetName(ctx, auth, Namespace, tag, stashed.Hash, stashed.Capability); err != nil {
+	if err := s.Hatcheck.SetName(ctx, auth, NamespaceFor(userID), tag, stashed.Hash, stashed.Capability); err != nil {
 		return Document{}, fmt.Errorf("pointing notebook name at new document: %w", err)
 	}
 

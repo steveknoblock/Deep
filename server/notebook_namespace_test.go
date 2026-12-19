@@ -20,11 +20,20 @@ type nsFake struct {
 	mu      sync.Mutex
 	names   map[string][]hatcheckclient.NameEntry // namespace -> names
 	setName []string                              // "namespace/label->hash"
+	whoami  int                                   // calls to /whoami
 }
+
+// testUser is the user ID the fakes' /whoami answers with.
+const testUser = "u1"
 
 func (f *nsFake) handler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	switch r.URL.Path {
+	case "/whoami":
+		f.mu.Lock()
+		f.whoami++
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]string{"user_id": testUser})
 	case "/names":
 		f.mu.Lock()
 		out := f.names[q.Get("namespace")]
@@ -96,7 +105,7 @@ func TestSaveDocumentWritesNewNamespaceEvenFromLegacy(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.setName) != 1 || f.setName[0] != "deep/notebook/cooking->newdoc" {
-		t.Errorf("names written = %v, want [deep/notebook/cooking->newdoc]", f.setName)
+	if len(f.setName) != 1 || f.setName[0] != testUser+"/deep/notebook/cooking->newdoc" {
+		t.Errorf("names written = %v, want [%s/deep/notebook/cooking->newdoc]", f.setName, testUser)
 	}
 }

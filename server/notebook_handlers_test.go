@@ -15,6 +15,10 @@ import (
 func listNotebooks(t *testing.T, hatcheckStatus int, hatcheckBody string) *httptest.ResponseRecorder {
 	t.Helper()
 	hatcheck := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/whoami" && hatcheckStatus == http.StatusOK {
+			w.Write([]byte(`{"user_id":"u1"}`))
+			return
+		}
 		w.WriteHeader(hatcheckStatus)
 		w.Write([]byte(hatcheckBody))
 	}))

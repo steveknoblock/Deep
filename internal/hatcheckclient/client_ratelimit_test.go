@@ -184,3 +184,28 @@ func TestRejectedAppKeyIsNotASessionError(t *testing.T) {
 		t.Errorf("expired session: err = %v, want a 401 StatusError", err)
 	}
 }
+
+func TestWhoAmI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/whoami" || r.Header.Get("Authorization") != "Bearer jwt" {
+			http.Error(w, "unexpected", http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, `{"user_id":"u1","email":"a@example.com","app":"deep"}`)
+	}))
+	defer srv.Close()
+	id, err := New(srv.URL).WhoAmI(context.Background(), testAuth)
+	if err != nil || id != "u1" {
+		t.Errorf("WhoAmI = %q, %v; want u1", id, err)
+	}
+
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "invalid or expired session", http.StatusUnauthorized)
+	}))
+	defer bad.Close()
+	_, err = New(bad.URL).WhoAmI(context.Background(), testAuth)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != http.StatusUnauthorized {
+		t.Errorf("err = %v, want a 401 StatusError (an expired session must still sign the user out)", err)
+	}
+}
