@@ -77,7 +77,7 @@ Deep never validates a session itself. It forwards the browser's token to Hatche
 
 ## HTTP API
 
-Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capability-Token` with the caller's Hatcheck capability token. Request bodies are plain text, and responses are JSON.
+Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capability-Token` with the caller's Hatcheck capability token. Request bodies are plain text (except `POST /backup/objects`, which takes JSON), and responses are JSON.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -88,6 +88,8 @@ Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capabil
 | `POST /posts` | Create a quick note. Text that mentions a `#tag` is stored as written; text with no tag gets `#uncategorized` appended. |
 | `POST /notebook/{tag}/posts/{hash}/archive` | Archive a post in this notebook only. It stays visible in other notebooks it is tagged for. Recorded as a `deep:archived-in` relation (`to` = `<tag>:true`); the post itself never changes. |
 | `POST /notebook/{tag}/posts/{hash}/unarchive` | Unarchive a post in this notebook (`<tag>:false`). |
+| `GET /backup/log?after=N` | For a backup: one page of your own log entries, from position `after`. |
+| `POST /backup/objects` | For a backup: the content of a batch of hashes (JSON body `{"hashes":[...]}`, at most 100). |
 | `/ui/` | The web UI. |
 
 ## Layout

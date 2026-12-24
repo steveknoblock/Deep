@@ -203,12 +203,30 @@
         /* Theme toggle: round button pinned to the bottom of the menu bar.
            Shows a moon in light mode (click for dark) and a sun in dark mode
            (click for light). Only the icon for the current state is shown. */
-        .theme-toggle { margin-top: auto; border-radius: 50%; border-color: var(--border); }
+        .theme-toggle { border-radius: 50%; border-color: var(--border); }
         .theme-toggle .icon-sun { display: none; }
         :root[data-theme="dark"] .theme-toggle .icon-moon,
         :root[data-theme="rpc-dark"] .theme-toggle .icon-moon { display: none; }
         :root[data-theme="dark"] .theme-toggle .icon-sun,
         :root[data-theme="rpc-dark"] .theme-toggle .icon-sun { display: block; }
+
+        /* Backup button: pinned to the bottom of the menu bar, just above the
+           theme toggle (it takes the auto margin that pushes both down). */
+        .backup-btn { margin-top: auto; }
+        .backup-status {
+            position: fixed; left: 60px; bottom: 16px; z-index: 1500;
+            display: none; align-items: center; gap: 12px;
+            max-width: min(420px, calc(100vw - 80px));
+            padding: 10px 14px; font-size: 13px;
+            background: var(--surface); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
+        .backup-status.show { display: flex; }
+        .backup-status button {
+            margin-left: auto; padding: 4px 10px; font: inherit; cursor: pointer;
+            background: var(--surface2); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
 
         /* ── App layout ──
            The sidebar sits on the left of the app grid. Only the right side
@@ -410,7 +428,8 @@
                 flex-direction: row; width: auto; padding: 6px 10px;
                 border-right: none; border-bottom: 1px solid var(--border);
             }
-            .theme-toggle { margin-top: 0; margin-left: auto; }
+            .backup-btn { margin-top: 0; margin-left: auto; }
+            .backup-status { left: 12px; bottom: 12px; }
             .app { display: flex; flex-direction: column; }
             .rail { min-width: 0; max-height: 30vh; }
             .flow-wrap.active { display: flex; flex-direction: column; }
@@ -420,6 +439,7 @@
     </style>
     <link rel="stylesheet" href="toast.css">
     <script src="toast.js"></script>
+    <script src="backup.js"></script>
 </head>
 <body>
 
@@ -449,6 +469,12 @@
     <button class="icon-btn" id="menu-notebook" onclick="showNotebook()"
             aria-pressed="false" title="Notebook" aria-label="Notebook">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M16 2v20"/></svg>
+    </button>
+    <!-- Download icon: Lucide "download" (https://lucide.dev, ISC license).
+         Saves a backup of your own data as one file (see backup.js). -->
+    <button class="icon-btn backup-btn" id="backup-btn" onclick="exportBackup()"
+            title="Back up" aria-label="Back up">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
     </button>
     <!-- Moon and sun icons: Lucide (https://lucide.dev, ISC license). -->
     <button class="icon-btn theme-toggle" id="theme-toggle" onclick="toggleTheme()"
@@ -515,6 +541,10 @@
 </div>
 </div>
 
+<div class="backup-status" id="backup-status" role="status" aria-live="polite">
+    <span id="backup-status-text"></span>
+    <button type="button" onclick="cancelBackup()">Cancel</button>
+</div>
 <div class="toast" id="toast">
     <div class="toast-label" id="toast-label">Info</div>
     <div id="toast-msg"></div>
