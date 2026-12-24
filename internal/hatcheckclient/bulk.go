@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -110,4 +111,22 @@ func eachLine(body []byte, decode func(*json.Decoder) error) error {
 			return err
 		}
 	}
+}
+
+// Restore sends one batch of a backup (NDJSON, header first) to Hatcheck's
+// POST /restore and returns its report. query carries dry_run and the
+// predicates Hatcheck needs.
+func (c *Client) Restore(ctx context.Context, auth AuthContext, query url.Values, batch []byte) (json.RawMessage, error) {
+	res, err := c.doRequest(ctx, http.MethodPost, "/restore?"+query.Encode(), batch, auth, "")
+	if err != nil {
+		return nil, err
+	}
+	body, err := readAndCheck(res)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(body) {
+		return nil, errors.New("hatcheckclient: malformed restore response")
+	}
+	return body, nil
 }

@@ -19,6 +19,7 @@ func registerRoutes(mux *http.ServeMux, svc *notebook.Service, cfg Config) {
 
 	mux.Handle("GET /backup/log", backupLogHandler(svc))
 	mux.Handle("POST /backup/objects", backupObjectsHandler(svc))
+	mux.Handle("POST /backup/restore", restoreHandler(svc))
 
 	// Deep serves its own UI, same static-file pattern as Hatcheck's /ui/.
 	mux.Handle("/ui/", http.StripPrefix("/ui/", http.FileServer(http.Dir(cfg.UIPath))))

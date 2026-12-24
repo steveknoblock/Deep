@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -147,5 +148,49 @@ func TestBackupObjects(t *testing.T) {
 	}
 	if rec := post(`{"hashes":[]}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("empty batch: status %d", rec.Code)
+	}
+}
+
+func TestRestorePreviewsUnlessToldToApply(t *testing.T) {
+	var query url.Values
+	var sent string
+	status, reply := http.StatusOK, `{"dry_run":true}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		query = req.URL.Query()
+		body, _ := io.ReadAll(req.Body)
+		sent = string(body)
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	}))
+	t.Cleanup(srv.Close)
+	svc := notebook.NewService(hatcheckclient.New(srv.URL))
+	post := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("the batch\n"))
+		req.Header.Set("Authorization", "Bearer session")
+		rec := httptest.NewRecorder()
+		restoreHandler(svc).ServeHTTP(rec, req)
+		return rec
+	}
+
+	post("/backup/restore")
+	if query.Get("dry_run") != "1" || sent != "the batch\n" {
+		t.Errorf("preview: query %v, body %q", query, sent)
+	}
+	if got := strings.Join(query["continues"], ","); got != "deep:supersedes,supersedes" {
+		t.Errorf("continues: %s", got)
+	}
+	if got := strings.Join(query["toggles"], ","); got != "deep:archived-in,deep:archived,archived" {
+		t.Errorf("toggles: %s", got)
+	}
+
+	post("/backup/restore?apply=1")
+	if query.Has("dry_run") {
+		t.Errorf("apply was sent as a preview: %v", query)
+	}
+
+	status, reply = http.StatusForbidden, "this backup belongs to a different account\n"
+	rec := post("/backup/restore")
+	if rec.Code != http.StatusForbidden || rec.Body.String() != reply {
+		t.Errorf("wrong account: %d %q", rec.Code, rec.Body)
 	}
 }

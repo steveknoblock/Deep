@@ -2,8 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/steveknoblock/Deep/internal/hatcheckclient"
 	"github.com/steveknoblock/Deep/internal/notebook"
@@ -62,5 +65,37 @@ func backupObjectsHandler(svc *notebook.Service) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"objects": objects})
+	}
+}
+
+// maxRestoreBatch matches what Hatcheck accepts in one restore request.
+const maxRestoreBatch = 24 << 20
+
+// restoreHandler handles POST /backup/restore — one batch of a backup file.
+// It only previews unless the request says apply=1.
+func restoreHandler(svc *notebook.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		auth, ok := authFromRequest(req)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "missing or malformed Authorization header")
+			return
+		}
+		batch, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxRestoreBatch))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "could not read the batch (too large?)")
+			return
+		}
+		report, err := svc.Restore(req.Context(), auth, batch, req.URL.Query().Get("apply") == "1")
+		if err != nil {
+			// What Hatcheck says about the file itself is for the user to read.
+			var se *hatcheckclient.StatusError
+			if errors.As(err, &se) && (se.Code == http.StatusBadRequest || se.Code == http.StatusForbidden) {
+				writeError(w, se.Code, strings.TrimSpace(se.Body))
+				return
+			}
+			writeUpstreamError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, report)
 	}
 }

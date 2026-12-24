@@ -176,7 +176,7 @@ Merging is done entirely in the browser. The server has no merge call.
 ## 10. UI state and layout
 
 - **UI-1.** Two views, chosen from the menu bar and tracked in `currentView`: **Quick note** (the home view: the quick-compose editor) and **Notebook** (the notebook list, then the document left and the stream right). A signed-in page starts on Quick note.
-- **UI-2.** The menu bar has a Quick note item and a Notebook item. Both are views and neither is ever dimmed. Below them, pinned to the bottom, are the Back up button (BAK-1) and the theme toggle. Exactly one is highlighted, the one for the view on screen; the highlight never means "the list is open". Quick note shows the quick editor, with no notebook list and no open icon. Notebook shows the Notebook view with the list. If a notebook was open before, it comes back without reloading its document, so unsaved edits stay, and only the stream is refreshed, since quick notes written meanwhile may carry the tag. If none has been opened yet, the view shows the list and "Choose a notebook from the list." Clicking Notebook while already in that view does nothing. The Notebook item's tooltip is "Notebook", or "Notebook #tag" once one has been opened. *(syncLayout, showHome, showNotebook)*
+- **UI-2.** The menu bar has a Quick note item and a Notebook item. Both are views and neither is ever dimmed. Below them, pinned to the bottom, are the Back up button (BAK-1), the Restore button (RES-1) and the theme toggle. Exactly one is highlighted, the one for the view on screen; the highlight never means "the list is open". Quick note shows the quick editor, with no notebook list and no open icon. Notebook shows the Notebook view with the list. If a notebook was open before, it comes back without reloading its document, so unsaved edits stay, and only the stream is refreshed, since quick notes written meanwhile may carry the tag. If none has been opened yet, the view shows the list and "Choose a notebook from the list." Clicking Notebook while already in that view does nothing. The Notebook item's tooltip is "Notebook", or "Notebook #tag" once one has been opened. *(syncLayout, showHome, showNotebook)*
 - **UI-3.** Opening a notebook increments a load generation counter. A response for an older open is dropped, so a slow first page cannot render over a newer notebook. "Load older posts" and "Show archived" use the same check, and they never request a page while another request is in flight.
 - **UI-4.** "Load older posts" appends the next page without touching the document text. The footer under the stream holds only the archived toggle and, when more remain, that button; it hides itself when neither is needed. The post count is in the header (UI-8).
 - **UI-5.** The notebook list (sidebar) belongs to the Notebook view and is never shown in Quick note. It is open on a first visit. Its close icon closes it, and the choice is remembered in `localStorage` under `deep_sidebar_open`; a saved choice wins on later visits and is restored whenever the Notebook view is shown. While it is closed in the Notebook view, an open icon sits beside the header title; the open icon is hidden everywhere else. Exception: while no notebook is open, the list stays open and its close icon is hidden, whatever the saved choice, and the saved choice is not changed. Storage failures are ignored.
@@ -208,9 +208,9 @@ Items found while reading, and items already in `design-backlog.md`.
 - Automatic YAML metadata in the document on save.
 - ~~Whole-Deep export including posts and older versions.~~ Built as the backup (section 12).
 
-## 12. Backup
+## 12. Backup and restore
 
-A backup saves your own data as one file that Hatcheck's `/restore` reads (format in Hatcheck's `server/restore.md`). There is no restore screen yet.
+A backup saves your own data as one file that Hatcheck's `/restore` reads (format in Hatcheck's `server/restore.md`).
 
 - **BAK-1.** The menu bar has a Back up button, above the theme toggle, in every view. It saves `deep-backup-YYYY-MM-DD.jsonl` to the browser's downloads. While it runs the button is disabled and a status line shows progress with a Cancel button. Nothing is written to Hatcheck. *(ui/backup.js)*
 - **BAK-2.** What is saved: your own log entries and the content they refer to. That is, entries you made, or made before owners were recorded (no owner), that did not come from an import or share (no `origin`). Older document versions and archived posts are included. Only `stash`, `collection`, `relation` and name entries are kept, so an admin's backup never holds capabilities or roles. *(BackupLog)*
@@ -218,6 +218,11 @@ A backup saves your own data as one file that Hatcheck's `/restore` reads (forma
 - **BAK-4.** File order: header; objects and their `stash` and `collection` entries; relations; names last, all of one name's entries together. Each object appears once, before the first entry that uses it. Entry lines are written by Deep, so the payload bytes stay as Hatcheck sent them.
 - **BAK-5.** Entries whose content cannot be read are left out and counted on screen.
 - **BAK-6.** If the session expires, a request fails or you cancel, nothing is downloaded. The file is built in the browser's memory first.
+- **RES-1.** The Restore button asks for a backup file and previews it: how many history entries would be added, which notebooks differ, and what is refused. Nothing is written until you press Restore. *(ui/restore.js)*
+- **RES-2.** You can restore only your own backup. Hatcheck refuses another account's file and nothing is written.
+- **RES-3.** The file is sent in batches of at most 500 lines: posts and documents, then relations, then names. Each batch carries the header and the objects its entries use. All of one name's entries go in one batch; a history too long for that keeps only its newest entries.
+- **RES-4.** A restore only adds. For a notebook that differs: if the backup's is built on yours it replaces yours; if yours is built on the backup's, yours is kept with no copy; otherwise yours is kept and the backup's is saved as `<tag>-restored-<date>`. A preview can show "kept" for one that the real run replaces.
+- **RES-5.** Stopping partway (Cancel, expired session, error) is safe: choose the same file again.
 
 ---
 
@@ -233,6 +238,7 @@ A backup saves your own data as one file that Hatcheck's `/restore` reads (forma
 | `POST /notebook/{tag}/posts/{hash}/archive`, `/unarchive` | 6 |
 | `GET /backup/log` | 12 |
 | `POST /backup/objects` | 12 |
+| `POST /backup/restore` | 12 |
 | `/ui/` | static files |
 
 ## Appendix: relations and names Deep writes
