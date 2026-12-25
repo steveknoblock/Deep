@@ -115,6 +115,8 @@ type NameEntry struct {
 	Label string `json:"label"`
 	Hash  string `json:"hash"`
 	Kind  string `json:"kind,omitempty"`
+	// Origin is set if the name was last changed by an import or share.
+	Origin string `json:"origin,omitempty"`
 }
 
 // Relation mirrors a single Hatcheck relation, as returned by GET /relations.
@@ -127,6 +129,9 @@ type Relation struct {
 	// means it was recorded before owners were kept (or by the local command
 	// line), which Deep treats as trusted history.
 	Owner string `json:"owner,omitempty"`
+	// Origin is set if the relation arrived through an import or share. The
+	// importer is recorded as its owner, so Owner alone can't tell.
+	Origin string `json:"origin,omitempty"`
 }
 
 // StashResult mirrors Hatcheck's POST /stash response. Capability is the
@@ -277,9 +282,11 @@ func (c *Client) ObjectMetaFor(ctx context.Context, auth AuthContext, hash strin
 	return meta, nil
 }
 
-// QueryTag returns every hash tagged with the given tag.
+// QueryTag returns the hashes tagged with the given tag, leaving out content
+// that only arrived through an import or share (own=1), so that someone
+// else's posts never appear among the user's own.
 func (c *Client) QueryTag(ctx context.Context, auth AuthContext, tag string) ([]string, error) {
-	path := "/query?index=tag&key=" + url.QueryEscape(tag)
+	path := "/query?index=tag&own=1&key=" + url.QueryEscape(tag)
 	res, err := c.doRequest(ctx, http.MethodGet, path, nil, auth, "")
 	if err != nil {
 		return nil, err

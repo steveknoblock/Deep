@@ -210,6 +210,8 @@ Items found while reading, and items already in `design-backlog.md`.
 
 ## 12. Backup and restore
 
+- **OWN-1.** Your streams, notebooks and notebook list show only what was made here. Posts, names and relations that arrived through an import or share (Hatcheck's `origin`) are left out: posts from the tag query (`own=1`), names from the list, and relations when deciding what is archived, merged or superseded. Content you made yourself stays yours even if someone's import holds the same text.
+
 A backup saves your own data as one file that Hatcheck's `/restore` reads (format in Hatcheck's `server/restore.md`).
 
 - **BAK-1.** The menu bar has a Back up button, above the theme toggle, in every view. It saves `deep-backup-YYYY-MM-DD.jsonl` to the browser's downloads. While it runs the button is disabled and a status line shows progress with a Cancel button. Nothing is written to Hatcheck. *(ui/backup.js)*

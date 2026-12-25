@@ -166,7 +166,7 @@ func (o *oldNotebooks) rename(ctx context.Context, fullLabel string) (label stri
 }
 
 func (o *oldNotebooks) tags(ctx context.Context, namespace string) (map[string]bool, error) {
-	names, err := o.s.Hatcheck.Names(ctx, o.auth, namespace)
+	names, err := o.s.ownNames(ctx, o.auth, namespace)
 	if err != nil {
 		return nil, err
 	}

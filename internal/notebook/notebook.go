@@ -42,13 +42,29 @@ func NamespaceFor(userID string) string { return userID + "/" + Namespace }
 // the same tag, if there is one.
 const LegacyNamespace = "notebook"
 
-// trusted reports whether a relation counts for userID's notebooks: one they
-// made themselves, or one with no owner, which predates owners being kept.
+// trusted reports whether a relation counts for userID's notebooks: one made
+// here by them, or one with no owner, which predates owners being kept.
 // Reading is open to every user, so anyone can record a relation about
 // anyone's post; only the notebook owner's own relations may decide what is
-// archived, merged or superseded in their notebook.
+// archived, merged or superseded in their notebook. An imported relation is
+// recorded as the importer's, so it is refused by its origin.
 func trusted(r hatcheckclient.Relation, userID string) bool {
-	return r.Owner == "" || r.Owner == userID
+	return r.Origin == "" && (r.Owner == "" || r.Owner == userID)
+}
+
+// ownNames lists the names in a namespace, leaving out imported ones.
+func (s *Service) ownNames(ctx context.Context, auth hatcheckclient.AuthContext, namespace string) ([]hatcheckclient.NameEntry, error) {
+	names, err := s.Hatcheck.Names(ctx, auth, namespace)
+	if err != nil {
+		return nil, err
+	}
+	own := names[:0]
+	for _, n := range names {
+		if n.Origin == "" {
+			own = append(own, n)
+		}
+	}
+	return own, nil
 }
 
 // Document is the current, editable text for a tag.
@@ -232,7 +248,7 @@ func (s *Service) documentNames(ctx context.Context, auth hatcheckclient.AuthCon
 	seen := make(map[string]bool)
 	var merged []hatcheckclient.NameEntry
 	for _, ns := range []string{NamespaceFor(userID), Namespace, LegacyNamespace} {
-		names, err := s.Hatcheck.Names(ctx, auth, ns)
+		names, err := s.ownNames(ctx, auth, ns)
 		if err != nil {
 			return nil, err
 		}
