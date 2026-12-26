@@ -27,5 +27,14 @@ func registerRoutes(mux *http.ServeMux, svc *notebook.Service, cfg Config) {
 	mux.Handle("GET /shared/{from}/{tag}", sharedNotebookHandler(svc))
 
 	// Deep serves its own UI, same static-file pattern as Hatcheck's /ui/.
-	mux.Handle("/ui/", http.StripPrefix("/ui/", http.FileServer(http.Dir(cfg.UIPath))))
+	mux.Handle("/ui/", noCache(http.StripPrefix("/ui/", http.FileServer(http.Dir(cfg.UIPath)))))
+}
+
+// noCache makes the browser check with Deep before reusing a UI file. Without
+// it, a page can run new scripts beside old ones after an update.
+func noCache(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		next.ServeHTTP(w, req)
+	})
 }

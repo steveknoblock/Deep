@@ -170,7 +170,11 @@ async function chooseImport(input) {
 }
 
 async function previewImport(fileName, plan, from) {
-    if (restoreBusy || !from) return;
+    if (restoreBusy) return;
+    if (!from) {
+        showToast('Who is it from?', 'Type a name for the sender first.', true);
+        return;
+    }
     restoreBusy = true;
     restoreCancelled = false;
     try {
