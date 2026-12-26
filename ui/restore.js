@@ -87,13 +87,15 @@ function restoreBatches(backup) {
     return { batches: batches, trimmed: trimmed };
 }
 
-// sendRestore sends every batch and adds up the reports.
-async function sendRestore(batches, apply, progress) {
+const restoreURL = apply => `${API}/backup/restore${apply ? '?apply=1' : ''}`;
+
+// sendRestore sends every batch to url and adds up the reports. Import uses it too.
+async function sendRestore(batches, url, progress) {
     const total = { added: 0, skipped: 0, rejected: 0, clashes: [], reasons: [] };
     for (let i = 0; i < batches.length; i++) {
         if (restoreCancelled) throw new Error('cancelled');
         progress(i + 1, batches.length);
-        const res = await apiFetch(`${API}/backup/restore${apply ? '?apply=1' : ''}`, {
+        const res = await apiFetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-ndjson' },
             body: batches[i].lines.join('\n') + '\n',
@@ -125,12 +127,13 @@ const notebookLabel = label => label.replace(/^[^/]+\/deep\/notebook\//, '');
 const entryCount = n => `${n.toLocaleString()} history ${n === 1 ? 'entry' : 'entries'}`;
 
 // showRestore fills the dialog. Text from the file is only ever set as text.
-function showRestore(title, paragraphs, lists, actions) {
+function showRestore(title, paragraphs, lists, actions, extra) {
     const dialog = document.getElementById('restore-dialog');
     const body = document.getElementById('restore-body');
     const make = (tag, text) => { const el = document.createElement(tag); el.textContent = text; return el; };
     document.getElementById('restore-title').textContent = title;
     body.replaceChildren(...paragraphs.filter(Boolean).map(p => make('p', p)));
+    if (extra) body.append(extra);
     lists.filter(l => l.items.length).forEach(l => {
         const ul = document.createElement('ul');
         ul.append(...l.items.map(item => make('li', item)));
@@ -179,7 +182,7 @@ async function applyRestore(plan) {
     restoreBusy = true;
     restoreCancelled = false;
     try {
-        const r = await sendRestore(plan.batches, true, restoreProgress('Restoring…'));
+        const r = await sendRestore(plan.batches, restoreURL(true), restoreProgress('Restoring…'));
         showRestore('Restore finished', [
             `${entryCount(r.added)} added. ${r.skipped.toLocaleString()} already there or out of date.`,
             'Reload the page to see what was restored. Copy any unsaved edits first.',
@@ -201,7 +204,7 @@ async function previewRestore(input) {
     try {
         showRestore('Reading the file…', [], [], []);
         const plan = restoreBatches(parseBackup(await file.text()));
-        const r = await sendRestore(plan.batches, false, restoreProgress('Checking the backup…'));
+        const r = await sendRestore(plan.batches, restoreURL(false), restoreProgress('Checking the backup…'));
         const actions = r.added ? [{ text: 'Restore', run: () => applyRestore(plan) }, closeAction] : [closeAction];
         showRestore('Preview: nothing has changed yet', [
             file.name,

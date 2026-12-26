@@ -77,7 +77,7 @@ Deep never validates a session itself. It forwards the browser's token to Hatche
 
 ## HTTP API
 
-Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capability-Token` with the caller's Hatcheck capability token. Request bodies are plain text (except `POST /backup/objects`, which takes JSON, and `POST /backup/restore`, which takes NDJSON), and responses are JSON.
+Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capability-Token` with the caller's Hatcheck capability token. Request bodies are plain text (except `POST /backup/objects`, which takes JSON, and `POST /backup/restore` and `POST /import`, which take NDJSON), and responses are JSON.
 
 | Method and path | Purpose |
 | --- | --- |
@@ -91,6 +91,10 @@ Every call needs `Authorization: Bearer <session JWT>`, and may carry `X-Capabil
 | `GET /backup/log?after=N` | For a backup: one page of your own log entries, from position `after`. |
 | `POST /backup/objects` | For a backup: the content of a batch of hashes (JSON body `{"hashes":[...]}`, at most 100). |
 | `POST /backup/restore` | One batch of a backup file (NDJSON, header first). Previews only, unless `?apply=1`. |
+| `GET /share/{tag}` | The share file for one notebook: its document and notes. |
+| `POST /import?from=<sender>` | One batch of someone else's share file. Previews only, unless `?apply=1`. |
+| `GET /shared` | Notebooks shared with you. |
+| `GET /shared/{from}/{tag}?offset=` | A shared notebook's document and one page of notes. |
 | `/ui/` | The web UI. |
 
 ## Layout

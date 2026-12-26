@@ -228,6 +228,21 @@ A backup saves your own data as one file that Hatcheck's `/restore` reads (forma
 
 ---
 
+## 13. Sharing
+
+A share file is one notebook for someone else to read. It is in the backup file format, so Hatcheck's `/import/backup` takes it. *(internal/notebook/share.go, ui/share.js)*
+
+- **SHA-1.** With a notebook open, Share this notebook saves `deep-share-<tag>-YYYY-MM-DD.jsonl` to the browser's downloads. A notebook with no saved document cannot be shared. Unsaved edits are not included.
+- **SHA-2.** It holds the current document and the notebook's notes. Left out: archived notes, older document versions, other notebooks' documents (even ones that show in the stream) and anything imported. So it can hold fewer notes than the stream counts.
+- **SHA-3.** It also holds a contents list, named `<your user ID>/deep/share/<tag>`, which alone decides what the recipient sees.
+- **IMP-1.** Import is in the Shared with me dialog. It takes a share file only, asks who it is from, and previews before writing. The sender's name files their data apart under `<you>/<sender>/`; "deep" and "notebook" are not allowed. Use the same name each time for the same person.
+- **IMP-2.** Importing never changes your own notebooks, posts or backup. Imported things are not part of your backup, so keep the share files.
+- **IMP-3.** Importing a newer share of the same notebook from the same name replaces what you see. An older file changes nothing.
+- **SHR-1.** Shared with me, in the menu bar, lists shared notebooks grouped by sender. It is read only and shows the document and notes as plain text, newest first, 50 notes at a time.
+- **SHR-2.** A note its sender archives or removes stays with you until you import a newer share of that notebook, which leaves it out.
+
+---
+
 ## Appendix: endpoints
 
 | Method and path | Rule section |
@@ -241,6 +256,8 @@ A backup saves your own data as one file that Hatcheck's `/restore` reads (forma
 | `GET /backup/log` | 12 |
 | `POST /backup/objects` | 12 |
 | `POST /backup/restore` | 12 |
+| `GET /share/{tag}`, `POST /import?from=&apply=` | 13 |
+| `GET /shared`, `GET /shared/{from}/{tag}?offset=` | 13 |
 | `/ui/` | static files |
 
 ## Appendix: relations and names Deep writes

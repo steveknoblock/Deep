@@ -35,6 +35,10 @@ type BulkObject struct {
 	Found    bool   `json:"found"`
 	Content  string `json:"content"`
 	Deferred bool   `json:"deferred,omitempty"`
+	// Created and Tags are Hatcheck's records for the object; a share file
+	// carries them.
+	Created string   `json:"created,omitempty"`
+	Tags    []string `json:"tags,omitempty"`
 }
 
 // BulkLog returns the log entries from position after, the position to
@@ -117,7 +121,17 @@ func eachLine(body []byte, decode func(*json.Decoder) error) error {
 // POST /restore and returns its report. query carries dry_run and the
 // predicates Hatcheck needs.
 func (c *Client) Restore(ctx context.Context, auth AuthContext, query url.Values, batch []byte) (json.RawMessage, error) {
-	res, err := c.doRequest(ctx, http.MethodPost, "/restore?"+query.Encode(), batch, auth, "")
+	return c.sendBackup(ctx, auth, "/restore", query, batch)
+}
+
+// ImportBackup sends one batch of someone else's file to Hatcheck's
+// POST /import/backup. query carries from and dry_run.
+func (c *Client) ImportBackup(ctx context.Context, auth AuthContext, query url.Values, batch []byte) (json.RawMessage, error) {
+	return c.sendBackup(ctx, auth, "/import/backup", query, batch)
+}
+
+func (c *Client) sendBackup(ctx context.Context, auth AuthContext, path string, query url.Values, batch []byte) (json.RawMessage, error) {
+	res, err := c.doRequest(ctx, http.MethodPost, path+"?"+query.Encode(), batch, auth, "")
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +140,7 @@ func (c *Client) Restore(ctx context.Context, auth AuthContext, query url.Values
 		return nil, err
 	}
 	if !json.Valid(body) {
-		return nil, errors.New("hatcheckclient: malformed restore response")
+		return nil, errors.New("hatcheckclient: malformed response from " + path)
 	}
 	return body, nil
 }

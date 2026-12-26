@@ -247,6 +247,28 @@
             border: 1px solid var(--border); border-radius: var(--radius);
         }
 
+        .restore-dialog input[type="text"] {
+            display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 6px 8px; font: inherit;
+            background: var(--field-bg); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
+
+        /* Shared with me (see share.js). */
+        .share-btn { margin-left: auto; }
+        .shared-dialog { width: min(720px, calc(100vw - 32px)); }
+        .shared-list { list-style: none; }
+        .shared-dialog ul.shared-list { padding-left: 0; }
+        .shared-list button, .shared-more {
+            padding: 4px 10px; margin: 0 0 4px; font: inherit; cursor: pointer;
+            background: var(--surface2); color: var(--text);
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
+        .shared-text { white-space: pre-wrap; }
+        .shared-document, .shared-note {
+            padding: 10px 12px; margin-bottom: 8px;
+            border: 1px solid var(--border); border-radius: var(--radius);
+        }
+
         /* ── App layout ──
            The sidebar sits on the left of the app grid. Only the right side
            changes: the quick-compose editor (home) or the notebook (document
@@ -460,6 +482,7 @@
     <script src="toast.js"></script>
     <script src="backup.js"></script>
     <script src="restore.js"></script>
+    <script src="share.js"></script>
 </head>
 <body>
 
@@ -503,6 +526,13 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/></svg>
     </button>
     <input type="file" id="restore-file" accept=".jsonl" onchange="previewRestore(this)" hidden>
+    <!-- Users icon: Lucide "users" (https://lucide.dev, ISC license).
+         Notebooks others have shared with you, and Import (see share.js). -->
+    <button class="icon-btn" id="shared-btn" onclick="openShared()"
+            title="Shared with me" aria-label="Shared with me">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    </button>
+    <input type="file" id="import-file" accept=".jsonl" onchange="chooseImport(this)" hidden>
     <!-- Moon and sun icons: Lucide (https://lucide.dev, ISC license). -->
     <button class="icon-btn theme-toggle" id="theme-toggle" onclick="toggleTheme()"
             title="Switch to dark mode" aria-label="Switch to dark mode">
@@ -537,6 +567,8 @@
             </button>
             <h2 class="main-title" id="main-title">Quick note</h2>
             <span class="main-count" id="main-count" aria-live="polite"></span>
+            <button class="btn share-btn" id="share-btn" onclick="shareNotebook()"
+                    title="Save this notebook's document and notes as a file to send" hidden>Share this notebook</button>
         </div>
         <section class="home-editor active" id="home-view">
             <textarea class="doc-textarea" id="quick-editor" placeholder="Just start typing… use #hashtags to tag it. Untagged notes go to #uncategorized."></textarea>
@@ -572,6 +604,11 @@
     <span id="backup-status-text"></span>
     <button type="button" onclick="cancelBackup()">Cancel</button>
 </div>
+<dialog class="restore-dialog shared-dialog" id="shared-dialog" aria-labelledby="shared-title">
+    <h2 id="shared-title"></h2>
+    <div id="shared-body"></div>
+    <div class="restore-actions" id="shared-actions"></div>
+</dialog>
 <dialog class="restore-dialog" id="restore-dialog" aria-labelledby="restore-title"
         oncancel="if (restoreBusy) event.preventDefault()">
     <h2 id="restore-title"></h2>
@@ -778,6 +815,8 @@ function syncLayout() {
     const nbBtn = document.getElementById('menu-notebook');
     nbBtn.title = label;
     nbBtn.setAttribute('aria-label', label);
+
+    document.getElementById('share-btn').hidden = !inNotebook || !currentTag;
 
     document.getElementById('main-title').textContent =
         !inNotebook ? 'Quick note' : (currentTag ? '#' + currentTag : 'Notebooks');
