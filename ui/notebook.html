@@ -357,6 +357,28 @@
             padding: 16px; outline: none; transition: border-color 0.15s;
             border-radius: var(--radius);
         }
+        .doc-body { display: flex; gap: 12px; flex: 1; min-height: 0; }
+        .doc-body > .doc-textarea { min-width: 0; }
+        /* Heading list beside the editor (outline.js) */
+        .doc-outline {
+            flex: 0 0 min(180px, 35%); overflow-y: auto;
+            font-size: 12px; line-height: 1.4; color: var(--text-muted);
+        }
+        .doc-outline[hidden] { display: none; }
+        .doc-outline button {
+            display: block; width: 100%; text-align: left; cursor: pointer;
+            background: none; border: 0; border-left: 2px solid transparent;
+            padding: 4px 8px; font: inherit; color: var(--text-dim);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .doc-outline button:hover { color: var(--text); background: var(--surface2); }
+        .doc-outline button[aria-current] { color: var(--accent); border-left-color: var(--accent); }
+        .outline-toggle {
+            background: none; border: 0; padding: 0; cursor: pointer;
+            font-size: 11px; color: var(--text-muted);
+        }
+        .outline-toggle:hover { color: var(--text); }
+        .outline-toggle[aria-pressed="true"] { color: var(--accent); }
         .doc-footer {
             display: flex; align-items: center; gap: 10px; margin-top: 10px;
         }
@@ -580,8 +602,12 @@
 
         <section class="flow-wrap" id="notebook-view">
             <section class="flow-sticky" id="flow-left">
-                <textarea class="doc-textarea" id="doc-textarea" placeholder="Notebook document — Markdown source."></textarea>
+                <div class="doc-body">
+                    <nav class="doc-outline" id="doc-outline" aria-label="Document headings"></nav>
+                    <textarea class="doc-textarea" id="doc-textarea" placeholder="Notebook document — Markdown source."></textarea>
+                </div>
                 <div class="doc-footer">
+                    <button type="button" class="outline-toggle" id="outline-btn">Headings</button>
                     <span class="doc-status" id="doc-status"></span>
                     <button class="btn btn-primary" id="save-btn" onclick="saveDocument()">Save</button>
                 </div>
@@ -1096,6 +1122,7 @@ function renderNotebook(view) {
     document.getElementById('doc-status').textContent = view.document
         ? 'Loaded.'
         : 'No document yet for #' + view.tag + ' — save to create one.';
+    window.Outline?.refresh();
     renderStream(view);
 }
 
@@ -1171,6 +1198,7 @@ function mergePost(hash) {
     const cursor = before.length + insert.length;
     textarea.focus();
     textarea.setSelectionRange(cursor, cursor);
+    window.Outline?.refresh();
     document.getElementById('doc-status').textContent = 'Merged — not yet saved.';
 }
 
@@ -1257,6 +1285,7 @@ function escAttr(str) {
     return String(str).replace(/'/g, "\\'");
 }
 </script>
+<script src="outline.js"></script>
 
 </body>
 </html>
