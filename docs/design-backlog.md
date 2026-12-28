@@ -53,6 +53,12 @@ Open design changes for the Deep UI (`ui/notebook.html`, `ui/toast.css`).
   - Not urgent. Only needed once exporting, publishing or sharing the whole of Deep is on the table.
   - Depends on the `deep/notebook` namespace and `deep:` predicate changes (both merged to `develop` on 2026-11-26).
 
+- [ ] **Add a tab to the outline panel listing the document's images, tables and code.** (added 2026-12-28)
+  - Idea from Steve. The panel beside the editor, which lists headings today (`ui/outline.js`, UI-9 in `docs/deep-business-rules.md`), gets a second tab listing the images, tables and code in the document. An image's entry can take its text from the alt text.
+  - Suggested, not decided: clicking an entry scrolls the editor to it, as headings do. Label a code block by its language or first line, and a table by its header row. Fall back to the file name, or "Image", when alt text is empty.
+  - Note: `parseHeadings()` already tracks fenced code in order to skip it, so it is a starting point for finding code blocks.
+  - To decide: one mixed list in document order or grouped by kind; whether "code" includes inline code or only blocks; the tab's name; what the "Headings" show/hide button is called once the panel holds more than headings.
+
 ## Considered and set aside
 
 - [-] **Recent notes list in the Quick note view.** (considered 2026-12-01, set aside the same day)
