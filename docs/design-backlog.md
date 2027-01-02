@@ -59,6 +59,23 @@ Open design changes for the Deep UI (`ui/notebook.html`, `ui/toast.css`).
   - Note: `parseHeadings()` already tracks fenced code in order to skip it, so it is a starting point for finding code blocks.
   - To decide: one mixed list in document order or grouped by kind; whether "code" includes inline code or only blocks; the tab's name; what the "Headings" show/hide button is called once the panel holds more than headings.
 
+- [ ] **Group odd-looking tags in a collapsible list.** (idea saved 2027-01-01, not scheduled)
+  - The sidebar lists every tag (NB-2), including color codes, music chords and identifiers picked up from imported notes. Nothing is to be hidden: odd-looking tags would move to a collapsed "Other tags (N)" section, with the count always showing and a short note saying why they are there, such as "numbers and codes without a document".
+  - Saving a document for a tag is the proof that it is legitimate.
+
+    | Situation | Effect |
+    |---|---|
+    | A chord or color code | Out of the way, one click to see |
+    | A real tag that looks odd, like `#2027` | Starts under Other tags, still opens normally |
+    | Saving a document for one of them | It moves up to Notebooks |
+    | An odd tag with unsaved changes | Shows in the main list, so a draft is never tucked away |
+
+  - Caution: years and other numbers can be real tags, and no rule based on how a tag looks can always tell. To decide: which tags count as odd-looking.
+
+- [ ] **Let the user set tags aside.** (idea saved 2027-01-01, not scheduled)
+  - A control on a tag moves it to a visible, collapsed section, and can be reversed at any time. Nothing moves unless the user moves it.
+  - Could be used instead of the grouping rule above, or along with it. To decide: where the choice is stored, so that it follows the user between browsers and is part of backup.
+
 ## Considered and set aside
 
 - [-] **Recent notes list in the Quick note view.** (considered 2026-12-01, set aside the same day)
