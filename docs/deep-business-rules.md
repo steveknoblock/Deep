@@ -66,9 +66,9 @@ Two conventions:
 ## 4. Notebooks and the notebook list
 
 - **NB-1.** A notebook has a saved document only after its first save. Until then it has no `deep/notebook/<tag>` name.
-- **NB-2.** `GET /notebooks` lists tags that have a document name, plus `uncategorized`, which is always first even with no document. Other tags are sorted case-insensitively.
+- **NB-2.** `GET /notebooks` lists `uncategorized` first, even when empty, then every tag that has a document or a post of your own (Hatcheck `/tags?own=1`), sorted case-insensitively. Hatcheck lowercases tags; where a document name differs only in case, the document name is listed.
 - **NB-3.** Documents are read from `deep/notebook/<tag>` and from the legacy `notebook/<tag>`. If a tag has both, the `deep/` one wins. The legacy namespace is never written. Saving a legacy notebook writes the new name, which migrates it on its next save.
-- **NB-4.** **Open question.** Because of NB-2, a tag that has posts but no saved document is not in the sidebar list, and the UI has no tag input (removed 2026-11-06). The design summary says a new notebook "is created by posting text with a new `#tag`", but as far as the code shows, that tag only becomes openable after a document is saved for it, and saving needs the notebook open. The code comment in `loadKnownTags()` ("a new tag mentioned inline could mean a new notebook now exists") describes the same expectation. Seen in practice 2026-12-03: every imported Apple Notes post carries `#notes` and `#apple-notes`, but only `#notes` is listed, because only it has a document.
+- **NB-4.** A tag with posts but no saved document is listed and opens like any other notebook, with an empty document. Posting a new `#tag` is therefore enough to create a notebook.
 - **NB-5.** The open notebook is always shown in the sidebar list, even if it has no document yet.
 
 ---
@@ -195,7 +195,7 @@ Items found while reading, and items already in `design-backlog.md`.
 
 **Found in this review**
 
-1. NB-4: a tag with only posts cannot be opened from the UI (seen with `#apple-notes`).
+1. ~~NB-4: a tag with only posts cannot be opened from the UI.~~ Listed since `feature/list-all-tags`.
 2. STR-4: a notebook document may show up in another tag's stream.
 3. DOC-6: saving unchanged or reverted text records a self-referencing or looping supersedes link.
 4. ~~DOC-9: unsaved edits are lost when switching notebooks from the sidebar.~~ Drafts are kept.

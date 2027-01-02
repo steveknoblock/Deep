@@ -27,6 +27,11 @@ func TestImportedDataStaysOutOfYourNotebooks(t *testing.T) {
 				return
 			}
 			io.WriteString(w, `[]`)
+		case "/tags":
+			if q.Get("own") != "1" {
+				t.Errorf("tags requested without own=1: %q", req.URL.RawQuery)
+			}
+			io.WriteString(w, `["mine","posted"]`)
 		case "/query":
 			tagQuery = req.URL.RawQuery
 			io.WriteString(w, `["p1"]`)
@@ -52,7 +57,7 @@ func TestImportedDataStaysOutOfYourNotebooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(tags, ","); got != "uncategorized,mine" {
+	if got := strings.Join(tags, ","); got != "uncategorized,mine,posted" {
 		t.Errorf("notebooks: %s", got)
 	}
 

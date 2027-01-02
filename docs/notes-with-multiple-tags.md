@@ -36,6 +36,6 @@ Precedence, not time. A `deep:archived-in` entry for this tag decides if there i
 ## Still open
  
 1. Tags travelling with merged text: Merge inserts the post's `#tags` (MRG-1), so after a save the document may appear as a post in another tag's stream (STR-4, inferred). Options: strip tags on merge, exclude every Deep document from every stream, or accept it. Overlaps with what Merge should do with front matter (YAML metadata item in `design-backlog.md`).
-2. Secondary tags are hard to reach: a tag with posts but no saved document is not in the sidebar (NB-2, NB-4). Real case: every imported Apple Notes post has `#notes` and `#apple-notes` (the importer added `#apple-notes`); `#notes` has a document and is listed, `#apple-notes` has none and cannot be opened from the UI.
+2. Secondary tags are hard to reach: resolved 2027-01-01, every tag is now listed in the sidebar.
 3. The Merged item in `design-backlog.md` lists "per notebook or global" as undecided. With archive per notebook, keeping Merged per notebook is the consistent choice.
  

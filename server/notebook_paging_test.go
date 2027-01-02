@@ -66,6 +66,8 @@ func (f *fakeHatcheck) handler(w http.ResponseWriter, r *http.Request) {
 			names = append(names, map[string]string{"label": "t", "hash": f.docHash})
 		}
 		json.NewEncoder(w).Encode(names)
+	case "/tags":
+		json.NewEncoder(w).Encode([]string{})
 	case "/query":
 		json.NewEncoder(w).Encode(f.hashes())
 	case "/relation":

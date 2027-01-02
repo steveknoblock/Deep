@@ -21,6 +21,7 @@ type nsFake struct {
 	names   map[string][]hatcheckclient.NameEntry // namespace -> names
 	setName []string                              // "namespace/label->hash"
 	whoami  int                                   // calls to /whoami
+	tags    []string                              // what /tags answers with
 }
 
 // testUser is the user ID the fakes' /whoami answers with.
@@ -34,6 +35,8 @@ func (f *nsFake) handler(w http.ResponseWriter, r *http.Request) {
 		f.whoami++
 		f.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]string{"user_id": testUser})
+	case "/tags":
+		json.NewEncoder(w).Encode(f.tags)
 	case "/names":
 		f.mu.Lock()
 		out := f.names[q.Get("namespace")]

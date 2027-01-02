@@ -265,7 +265,7 @@ func (s *Service) documentNames(ctx context.Context, auth hatcheckclient.AuthCon
 	return merged, nil
 }
 
-// ListNotebooks returns every tag that currently has a document, preceded by
+// ListNotebooks returns every tag that has a document or a post, preceded by
 // the always-present uncategorized tag.
 func (s *Service) ListNotebooks(ctx context.Context, auth hatcheckclient.AuthContext) ([]string, error) {
 	userID, err := s.userID(ctx, auth)
@@ -276,16 +276,33 @@ func (s *Service) ListNotebooks(ctx context.Context, auth hatcheckclient.AuthCon
 	if err != nil {
 		return nil, fmt.Errorf("listing notebooks: %w", err)
 	}
-	// #uncategorized is always listed first, even before it has a document,
-	// so untagged quick notes always have a visible place to be found.
-	tags := make([]string, 0, len(names)+1)
-	tags = append(tags, UncategorizedTag)
-	for _, n := range names {
-		if n.Label != UncategorizedTag {
-			tags = append(tags, n.Label)
+	posted, err := s.Hatcheck.Tags(ctx, auth)
+	if err != nil {
+		return nil, fmt.Errorf("listing tags: %w", err)
+	}
+
+	// Hatcheck lowercases tags, so a document's name, which may not be, wins.
+	seen := map[string]bool{UncategorizedTag: true}
+	var rest []string
+	add := func(tag string) {
+		if key := strings.ToLower(tag); !seen[key] {
+			seen[key] = true
+			rest = append(rest, tag)
 		}
 	}
-	return tags, nil
+	for _, n := range names {
+		add(n.Label)
+	}
+	for _, tag := range posted {
+		add(tag)
+	}
+	sort.Slice(rest, func(i, j int) bool {
+		return strings.ToLower(rest[i]) < strings.ToLower(rest[j])
+	})
+
+	// #uncategorized is always listed first, even before it has anything in
+	// it, so untagged quick notes always have a visible place to be found.
+	return append([]string{UncategorizedTag}, rest...), nil
 }
 
 // resolveVersionInfo returns hash's supersedes-predecessor and the posts

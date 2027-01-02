@@ -19,6 +19,10 @@ func listNotebooks(t *testing.T, hatcheckStatus int, hatcheckBody string) *httpt
 			w.Write([]byte(`{"user_id":"u1"}`))
 			return
 		}
+		if r.URL.Path == "/tags" && hatcheckStatus == http.StatusOK {
+			w.Write([]byte(`[]`))
+			return
+		}
 		w.WriteHeader(hatcheckStatus)
 		w.Write([]byte(hatcheckBody))
 	}))

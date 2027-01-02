@@ -302,6 +302,24 @@ func (c *Client) QueryTag(ctx context.Context, auth AuthContext, tag string) ([]
 	return hashes, nil
 }
 
+// Tags lists every tag on the user's own content (own=1), leaving out tags
+// that only arrived through an import or share.
+func (c *Client) Tags(ctx context.Context, auth AuthContext) ([]string, error) {
+	res, err := c.doRequest(ctx, http.MethodGet, "/tags?own=1", nil, auth, "")
+	if err != nil {
+		return nil, err
+	}
+	body, err := readAndCheck(res)
+	if err != nil {
+		return nil, err
+	}
+	var tags []string
+	if err := json.Unmarshal(body, &tags); err != nil {
+		return nil, fmt.Errorf("hatcheckclient: malformed tags response: %w", err)
+	}
+	return tags, nil
+}
+
 // Names lists every name in the given namespace.
 func (c *Client) Names(ctx context.Context, auth AuthContext, namespace string) ([]NameEntry, error) {
 	path := "/names?namespace=" + url.QueryEscape(namespace)

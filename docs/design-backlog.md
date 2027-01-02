@@ -33,11 +33,6 @@ Open design changes for the Deep UI (`ui/notebook.html`, `ui/toast.css`).
   - Merge inserts a post's full text, `#tags` included, so after a save a `#cooking` document that took in a `#cooking #apple-notes` post contains `#apple-notes` and may appear as a post in that stream (STR-4, inferred; only a notebook's own document chain is excluded).
   - Options: strip tags on merge; strip them only from the inserted copy's tag line; exclude every Deep document from every stream; or accept it. Overlaps with what Merge does with front matter (YAML metadata item). Details in the project doc `claude/multi-tag-notes.md`.
 
-- [ ] **Make tags that have posts but no document reachable.** (added 2026-12-03)
-  - The sidebar lists only tags with a saved document, plus `#uncategorized` (NB-2), and there is no tag input, so such a tag cannot be opened (NB-4). Real case: every imported Apple Notes post has `#notes` and `#apple-notes`; `#notes` has a document and is listed, `#apple-notes` (~38,400 posts) has none.
-  - Options: list every tag from Hatcheck's tag index (perhaps in a separate group); add a way to open any tag (input, search, or a URL); or have the importer create documents for the tags it adds. Workaround today: save a document for the tag directly with `POST /notebook/{tag}/document`.
-  - To decide first: whether `#apple-notes` should be a notebook at all or only a provenance marker.
-
 - [ ] **Insert YAML metadata into the editor document automatically, at least once per save.** (added 2026-11-27)
   - Idea from Steve, still being thought over. When a notebook document is saved, make sure it carries a YAML front matter block (like the imported Apple Notes posts), with fields such as `created`, `modified`, the notebook tag and perhaps a version count.
   - To decide: which fields; whether `modified` updates on every save while `created` is written once; what happens when the document already starts with a `---` block (update it, never add a second one); whether the server writes it in the save handler (`PUT /notebook/{tag}/document`, so every client gets it and the stored data stays consistent) or the browser adds it just before saving; and whether the block is shown collapsed in the editor, reusing `splitFrontMatter()` / the collapsible arrow from the stream (see Done).
@@ -69,6 +64,9 @@ Open design changes for the Deep UI (`ui/notebook.html`, `ui/toast.css`).
   - Revisit if: you find yourself opening a notebook just to confirm a save. Cheaper first step in that case: after saving, a toast that names the notebook(s) the note went to, with the tag as a link.
 
 ## Done
+
+- [x] **Make tags that have posts but no document reachable.** (2027-01-01, branch `feature/list-all-tags`)
+  - The sidebar lists every tag of your own, with or without a document (NB-2, NB-4). Needs Hatcheck's `/tags?own=1`.
 
 - [x] **Make archiving per notebook.** (2026-12-03, commit `a3037a7` on branch `feature/per-notebook-archive`, merged to `develop` the same day, confirmed on live data by Steve)
   - Archiving a post hides it only in the notebook it was archived in; a post with other tags stays visible in their notebooks. Stored as `deep:archived-in` with `to` = `<tag>:true` / `<tag>:false`; latest entry per post and tag wins.
