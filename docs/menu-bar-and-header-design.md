@@ -38,6 +38,5 @@ Left as it was: the list's content is still only tags with a saved document (NB-
 ## Still open
 - Does the header title open a quick-switch dropdown (recent notebooks, search), or stay a plain title?
 - Should the header carry the save state or a dirty marker?
-- Save-before-switch when moving between notebooks (the document pane is shared): prompt, autosave, or a per-notebook buffer. Switching between Quick note and the notebook is already safe.
 - Quick note view: right pane with recent posts (all tags, or this session only), clear and keep focus after a save.
 - If a second sidebar menu is ever added, the Notebook view's list becomes one of several; see "Let the menu bar choose between sidebar menus" in `design-backlog.md`.
