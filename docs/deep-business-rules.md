@@ -143,7 +143,7 @@ Merging is done entirely in the browser. The server has no merge call.
 - **MRG-3.** Blank-line padding: a `\n\n` is added before the text unless the text before it is empty or already ends in `\n\n`, and after the text unless the text after it is empty or already starts with `\n\n`.
 - **MRG-4.** Merging marks the document as changed but not saved: the status reads "Merged — not yet saved."
 - **MRG-5.** The UI keeps a set of merged post hashes (`mergedThisSession`). It is sent in the `X-Merged-Posts` header on the next save, so each post is recorded once per save even if merged twice.
-- **MRG-6.** The set is cleared after a successful save and whenever a notebook is opened. A merge that is never saved leaves no record.
+- **MRG-6.** The set is cleared after a successful save (of the hashes that save sent) and on Discard changes. Otherwise it is kept with the notebook's draft (DOC-9), so switching notebooks or reloading does not lose it.
 - **MRG-7.** A merged post stays in the stream. Deleting its text from the document before saving does not remove it from the set, so it is still recorded as merged.
 - **MRG-8.** The server does not check that the hashes in `X-Merged-Posts` are real or belong to the tag.
 
@@ -161,7 +161,9 @@ Merging is done entirely in the browser. The server has no merge call.
 - **DOC-6.** *(inferred)* Saving unchanged text, or text identical to an older version, produces the same hash as an existing version. That would record a supersedes relation from a version to itself, or form a loop in the chain. The chain walk guards against loops, so it should not hang, but the history it reports would be odd. Not covered by a test.
 - **DOC-7.** Two tabs saving the same notebook do not conflict. The last save wins, because each save is based on whatever is current at that moment. *(inferred)*
 - **DOC-8.** UI: after a successful save the whole notebook is reloaded, so the stream and Merged badges refresh. The status reads "Saved." and a toast appears.
-- **DOC-9.** UI: there is no dirty check and no save-before-switch. Opening another notebook from the sidebar replaces the textarea with that notebook's saved document, so unsaved edits are lost. Going to Quick note and back with the Notebook menu item keeps them (UI-2). Save-before-switch is an open design question.
+- **DOC-9.** UI: unsaved text is kept, as VS Code keeps unsaved files. Each change to a notebook document or the quick note is written to the browser's `localStorage` (`deep_draft:<user>:<tag>`, empty tag for the quick note), so it survives switching notebooks, reloading, closing the tab and signing in again. There is no prompt on switching. Opening a notebook shows its draft if there is one, and a dot marks it in the list. *(ui/drafts.js)*
+- **DOC-10.** A draft ends when it is saved, when the text matches the saved document again with no pending merges, or when Discard changes is confirmed. If the saved document changed after the draft began, the status says so; Save replaces it and Discard shows it.
+- **DOC-11.** Drafts stay in that one browser and are not part of backup or share files. If the browser cannot store one, it lasts only while the page is open, and the page warns before closing.
 
 ---
 
@@ -196,7 +198,7 @@ Items found while reading, and items already in `design-backlog.md`.
 1. NB-4: a tag with only posts cannot be opened from the UI (seen with `#apple-notes`).
 2. STR-4: a notebook document may show up in another tag's stream.
 3. DOC-6: saving unchanged or reverted text records a self-referencing or looping supersedes link.
-4. DOC-9: unsaved edits are lost when switching notebooks from the sidebar.
+4. ~~DOC-9: unsaved edits are lost when switching notebooks from the sidebar.~~ Drafts are kept.
 5. POST-8 / POST-2: the two tag checks differ, and `POST /notebook/{tag}/posts` is unused.
 6. ~~`README.md` omits the archive and unarchive endpoints.~~ Added with per-notebook archive.
 7. The sign-in link in the signed-out message is hardcoded to `http://localhost:8090`.

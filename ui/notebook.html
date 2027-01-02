@@ -499,9 +499,11 @@
             .divider { display: none; }
             .flow-sticky { max-height: 40vh; }
         }
+        .home-tag-item.unsaved::after { content: " \25CF"; font-size: 0.7em; }
     </style>
     <link rel="stylesheet" href="toast.css">
     <script src="toast.js"></script>
+    <script src="drafts.js"></script>
     <script src="backup.js"></script>
     <script src="restore.js"></script>
     <script src="share.js"></script>
@@ -609,6 +611,7 @@
                 <div class="doc-footer">
                     <button type="button" class="outline-toggle" id="outline-btn">Headings</button>
                     <span class="doc-status" id="doc-status"></span>
+                    <button class="btn" id="discard-btn" onclick="discardChanges()" hidden>Discard changes</button>
                     <button class="btn btn-primary" id="save-btn" onclick="saveDocument()">Save</button>
                 </div>
             </section>
@@ -721,7 +724,19 @@ document.addEventListener('DOMContentLoaded', () => {
     restoreRailState();
     updateAuthUI();
     if (sessionJWT) loadKnownTags();
+
+    const quick = document.getElementById('quick-editor');
+    const draft = sessionJWT && Drafts.read(draftUser(), '');
+    if (draft) quick.value = draft.content;
+    quick.addEventListener('input', keepQuickNote);
+    document.getElementById('doc-textarea').addEventListener('input', trackEdit);
 });
+
+function keepQuickNote() {
+    const content = document.getElementById('quick-editor').value;
+    if (content) Drafts.write(draftUser(), '', { content });
+    else Drafts.remove(draftUser(), '');
+}
 
 // ── Notebook state ──
 let currentTag = '';
@@ -737,6 +752,79 @@ let showArchived = false; // whether archived posts are included in the stream
 let streamPosts = {};    // hash -> post, so a post can be redrawn after (un)archiving
 let streamLoading = false;
 let mergedThisSession = new Set(); // post hashes merged since the last save
+
+// What the document editor holds: which notebook's text it is (null until one
+// has loaded) and the saved version it is compared with.
+let editorTag = null;
+let savedText = '';
+let savedHash = '';
+
+const draftUser = () => Drafts.userFrom(sessionJWT);
+
+// Records the editor's unsaved state, or forgets it once nothing is unsaved.
+function trackEdit() {
+    if (editorTag === null) return;
+    const content = document.getElementById('doc-textarea').value;
+    const dirty = content !== savedText || mergedThisSession.size > 0;
+    if (dirty) {
+        const old = Drafts.read(draftUser(), editorTag);
+        Drafts.write(draftUser(), editorTag, {
+            content,
+            base: old ? old.base : savedHash, // the version the edits started from
+            merged: [...mergedThisSession],
+        });
+    } else {
+        Drafts.remove(draftUser(), editorTag);
+    }
+    showDocState();
+}
+
+// Says whether the open document has unsaved changes.
+function showDocState() {
+    const draft = editorTag === null ? null : Drafts.read(draftUser(), editorTag);
+    let text = savedHash ? 'Saved.' : 'No document yet for #' + editorTag + ' — save to create one.';
+    if (draft) {
+        text = draft.base === savedHash
+            ? 'Unsaved changes.'
+            : 'Unsaved changes. The saved document has changed since you started them, and Save will replace it.';
+    }
+    document.getElementById('doc-status').textContent = text;
+    document.getElementById('discard-btn').hidden = !draft;
+    markDrafts();
+}
+
+// Puts a dot on each notebook in the list that has unsaved changes.
+function markDrafts() {
+    document.querySelectorAll('#home-tags .home-tag-item').forEach(el => {
+        const unsaved = !!Drafts.read(draftUser(), el.textContent.slice(1));
+        el.classList.toggle('unsaved', unsaved);
+        el.title = unsaved ? 'Unsaved changes' : '';
+    });
+}
+
+// Empties and locks the editor until a notebook's document arrives, so that
+// one notebook's text is never saved or drafted as another's.
+function clearEditor() {
+    editorTag = null;
+    savedText = savedHash = '';
+    mergedThisSession = new Set();
+    const textarea = document.getElementById('doc-textarea');
+    textarea.value = '';
+    textarea.readOnly = true;
+    document.getElementById('save-btn').disabled = true;
+    document.getElementById('discard-btn').hidden = true;
+    window.Outline?.refresh();
+}
+
+function discardChanges() {
+    if (editorTag === null) return;
+    if (!confirm('Discard the unsaved changes to #' + editorTag + '?')) return;
+    Drafts.remove(draftUser(), editorTag);
+    mergedThisSession = new Set();
+    document.getElementById('doc-textarea').value = savedText;
+    window.Outline?.refresh();
+    showDocState();
+}
 
 // Shows a message in the tag list panel instead of leaving it blank.
 function showTagsError(message) {
@@ -774,6 +862,7 @@ async function loadKnownTags() {
             item.onclick = () => openTag(tag);
             container.appendChild(item);
         });
+        markDrafts();
     } catch (err) {
         // A 401 already signed the user out and showed its own message; any
         // other failure (e.g. Deep unreachable) should still be visible here.
@@ -895,6 +984,7 @@ function showNotebook() {
     syncLayout();
     markActiveTag();
     if (currentTag) {
+        if (editorTag !== currentTag) { openTag(currentTag); return; } // its load failed
         updateHeaderCount();
         refreshStream();
     }
@@ -936,7 +1026,8 @@ async function postQuickNote() {
     try {
         const res = await apiFetch(`${API}/posts`, { method: 'POST', body: content });
         if (!res.ok) throw new Error(await res.text());
-        textarea.value = '';
+        if (textarea.value.trim() === content) textarea.value = ''; // keep anything typed meanwhile
+        keepQuickNote();
         status.textContent = 'Posted.';
         showToast('Posted', 'Saved to Hatcheck.');
         loadKnownTags(); // a new tag mentioned inline could mean a new notebook now exists
@@ -958,7 +1049,7 @@ async function openTag(tag) {
     currentView = 'notebook';
     currentTag = tag;
     lastTag = tag;
-    mergedThisSession = new Set();
+    if (tag !== editorTag) clearEditor();
     document.getElementById('main-count').textContent = ''; // until this notebook's page arrives
     syncLayout();
     markActiveTag();
@@ -1118,12 +1209,25 @@ function updateStreamFooter() {
 }
 
 function renderNotebook(view) {
-    document.getElementById('doc-textarea').value = view.document ? view.document.content : '';
-    document.getElementById('doc-status').textContent = view.document
-        ? 'Loaded.'
-        : 'No document yet for #' + view.tag + ' — save to create one.';
-    window.Outline?.refresh();
+    showDocument(currentTag || lastTag, view.document);
     renderStream(view);
+}
+
+// Shows a notebook's unsaved text if there is any, else its saved document.
+function showDocument(tag, doc) {
+    const textarea = document.getElementById('doc-textarea');
+    textarea.value = doc ? doc.content : '';
+    editorTag = tag;
+    savedText = textarea.value; // as the textarea holds it (line endings normalized)
+    savedHash = doc ? doc.hash : '';
+    const draft = Drafts.read(draftUser(), tag);
+    mergedThisSession = new Set(draft ? draft.merged : []);
+    if (draft) textarea.value = draft.content;
+    textarea.readOnly = false;
+    document.getElementById('save-btn').disabled = false;
+    trackEdit(); // drops a draft that matches what is saved
+    showDocState();
+    window.Outline?.refresh();
 }
 
 // Renders the stream half of a notebook view: the post list, its counts and
@@ -1184,7 +1288,7 @@ async function loadMorePosts() {
 // always appending at the end.
 function mergePost(hash) {
     const content = streamCache[hash];
-    if (content === undefined) return;
+    if (content === undefined || editorTag !== currentTag) return;
     mergedThisSession.add(hash);
     const textarea = document.getElementById('doc-textarea');
     const start = textarea.selectionStart;
@@ -1199,41 +1303,59 @@ function mergePost(hash) {
     textarea.focus();
     textarea.setSelectionRange(cursor, cursor);
     window.Outline?.refresh();
-    document.getElementById('doc-status').textContent = 'Merged — not yet saved.';
+    trackEdit();
 }
 
 // Saves the document. Deep resolves the previous version, stashes the new
 // one, repoints notebook/<tag>, and records the deep:supersedes relation, all in
 // one call — the client no longer tracks a doc hash or walks any chain.
 async function saveDocument() {
-    if (!currentTag) return;
+    const tag = currentTag;
+    if (!tag || editorTag !== tag) return;
     const btn = document.getElementById('save-btn');
     const content = document.getElementById('doc-textarea').value;
+    const merged = [...mergedThisSession];
 
     btn.disabled = true;
     btn.textContent = 'Saving…';
     try {
         const headers = {};
-        if (mergedThisSession.size > 0) {
-            headers['X-Merged-Posts'] = [...mergedThisSession].join(',');
-        }
-        const res = await apiFetch(`${API}/notebook/${encodeURIComponent(currentTag)}/document`, {
+        if (merged.length > 0) headers['X-Merged-Posts'] = merged.join(',');
+        const res = await apiFetch(`${API}/notebook/${encodeURIComponent(tag)}/document`, {
             method: 'POST',
             headers,
             body: content,
         });
         if (!res.ok) throw new Error(await res.text());
 
-        mergedThisSession = new Set(); // recorded server-side now — start fresh for the next save
-        document.getElementById('doc-status').textContent = 'Saved.';
-        showToast('Saved', 'Notebook document for #' + currentTag + ' updated.');
-        openTag(currentTag); // reload the full view, including the refreshed stream
+        finishSave(tag, content, merged, (await res.json()).hash);
+        showToast('Saved', 'Notebook document for #' + tag + ' updated.');
+        if (currentTag === tag) openTag(tag); // reload the full view, including the refreshed stream
     } catch (err) {
         showToast('Save failed', err.message, true);
-        document.getElementById('doc-status').textContent = 'Save failed.';
+        if (editorTag === tag) document.getElementById('doc-status').textContent = 'Save failed.';
     } finally {
-        btn.disabled = false;
+        btn.disabled = editorTag === null;
         btn.textContent = 'Save';
+    }
+}
+
+// After a save, only what was typed or merged since it was sent is still
+// unsaved. The user may have switched notebooks while it was in flight.
+function finishSave(tag, content, merged, hash) {
+    const draft = Drafts.read(draftUser(), tag);
+    const left = draft ? draft.merged.filter(h => !merged.includes(h)) : [];
+    if (draft) {
+        if (draft.content === content && left.length === 0) Drafts.remove(draftUser(), tag);
+        else Drafts.write(draftUser(), tag, { content: draft.content, base: hash, merged: left });
+    }
+    if (editorTag === tag) {
+        savedText = content;
+        savedHash = hash;
+        mergedThisSession = new Set(left);
+        showDocState();
+    } else {
+        markDrafts();
     }
 }
 
